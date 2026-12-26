@@ -1,0 +1,19 @@
+# Build Rust
+/target
+**/*.rs.bk
+
+# Sistem operasi
+.DS_Store
+Thumbs.db
+
+# Editor
+.idea/
+.vscode/
+
+# Data lokal pengembangan
+/vault/
+*.log
+.env
+
+# Dokumen perencanaan lokal (tidak dipush)
+PLAN.md

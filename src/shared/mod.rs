@@ -1,0 +1,5 @@
+//! Kode bersama lintas fitur: token tema dan primitif UI kecil.
+//! Bukan milik fitur mana pun — fitur tidak boleh bergantung ke sesama fitur.
+
+pub mod theme;
+pub mod ui;
