@@ -94,6 +94,7 @@ impl TallyApp {
 
     pub fn render_search_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let query = self.search_input.read(cx).content().to_string();
         let hits = search_notes(&self.state.notes, &query);
         let selected = if hits.is_empty() {
@@ -121,7 +122,7 @@ impl TallyApp {
                     .text_size(px(t.font_body))
                     .line_height(px(t.font_body_lh))
                     .text_color(rgb(t.text_faint))
-                    .child(format!("Tidak ada hasil untuk “{query}”")),
+                    .child(s.search_no_results.replace("{q}", &query)),
             );
         }
 
@@ -135,6 +136,7 @@ impl TallyApp {
                 div()
                     .id(("search-hit", ix))
                     .flex()
+                    .when(t.rtl, |this| this.flex_row_reverse())
                     .items_start()
                     .gap_3()
                     .p_2()
@@ -160,6 +162,7 @@ impl TallyApp {
                                 div()
                                     .text_size(px(t.font_body))
                                     .line_height(px(t.font_body_lh))
+                                    .when(t.rtl, |this| this.text_right())
                                     .font_weight(if is_selected {
                                         gpui::FontWeight::SEMIBOLD
                                     } else {
@@ -177,6 +180,7 @@ impl TallyApp {
                                     .text_size(px(t.font_caption))
                                     .line_height(px(t.font_caption_lh))
                                     .text_color(rgb(t.text_faint))
+                                    .when(t.rtl, |this| this.text_right())
                                     .child(hit.snippet.clone()),
                             ),
                     )
@@ -186,7 +190,7 @@ impl TallyApp {
                             .flex_col()
                             .items_end()
                             .gap_1()
-                            .child(pill(note.status.label(), t.status_color(note.status)))
+                            .child(pill(s.status_label(note.status), t.status_color(note.status)))
                             .child(
                                 div()
                                     .text_size(px(t.font_caption))
@@ -225,7 +229,7 @@ impl TallyApp {
                             .line_height(px(t.font_micro_lh))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_faint))
-                            .child("SEARCH ALL NOTES"),
+                            .child(s.search_title),
                     )
                     .child(self.search_input.clone()),
             )
@@ -239,7 +243,7 @@ impl TallyApp {
                     .text_size(px(t.font_caption))
                     .line_height(px(t.font_caption_lh))
                     .text_color(rgb(t.text_faint))
-                    .child("↑↓ Navigate · Enter Open · Esc Close"),
+                    .child(s.search_hints),
             );
 
         let overlay = div()

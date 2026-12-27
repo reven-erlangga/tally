@@ -29,6 +29,8 @@ pub struct TextInput {
     pub text_color: u32,
     pub font_size: f32,
     pub font_lh: f32,
+    pub placeholder: String,
+    pub rtl: bool,
 }
 
 impl TextInput {
@@ -38,6 +40,8 @@ impl TextInput {
         text_color: u32,
         font_size: f32,
         font_lh: f32,
+        placeholder: String,
+        rtl: bool,
     ) -> Self {
         Self {
             focus_handle,
@@ -47,6 +51,8 @@ impl TextInput {
             text_color,
             font_size,
             font_lh,
+            placeholder,
+            rtl,
         }
     }
 
@@ -57,6 +63,13 @@ impl TextInput {
     pub fn clear(&mut self) {
         self.content.clear();
         self.cursor = 0;
+    }
+
+    /// Ganti seluruh isi (dipakai test integrasi; runtime memakai ketikan kunci).
+    #[cfg(test)]
+    pub fn set_content(&mut self, text: &str) {
+        self.content = text.to_string();
+        self.cursor = self.char_len();
     }
 
     fn char_len(&self) -> usize {
@@ -98,14 +111,25 @@ impl gpui::Render for TextInput {
             .flex_1()
             .min_w_0()
             .items_center()
+            .when(self.rtl, |this| this.flex_row_reverse())
             .text_size(px(self.font_size))
             .line_height(px(self.font_lh));
 
         if self.content.is_empty() {
-            row = row.child(div().text_color(rgb(0x69738a)).child("Type to search all notes…"));
+            row = row.child(
+                div()
+                    .text_color(rgb(0x69738a))
+                    .when(self.rtl, |this| this.text_right())
+                    .child(self.placeholder.clone()),
+            );
         } else {
             row = row
-                .child(div().text_color(rgb(self.text_color)).child(before))
+                .child(
+                    div()
+                        .text_color(rgb(self.text_color))
+                        .when(self.rtl, |this| this.text_right())
+                        .child(before),
+                )
                 .child(
                     div()
                         .w(px(2.0))
@@ -120,7 +144,12 @@ impl gpui::Render for TextInput {
                             |el, delta| el.opacity(if delta < 0.5 { 1.0 } else { 0.15 }),
                         ),
                 )
-                .child(div().text_color(rgb(self.text_color)).child(after));
+                .child(
+                    div()
+                        .text_color(rgb(self.text_color))
+                        .when(self.rtl, |this| this.text_right())
+                        .child(after),
+                );
         }
 
         div()

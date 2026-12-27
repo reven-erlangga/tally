@@ -37,13 +37,13 @@ pub fn search_notes(notes: &[Note], query: &str) -> Vec<SearchHit> {
         let title = note.title.to_lowercase();
         let project = note.project.to_lowercase();
         let content = note.content.to_lowercase();
-        let tags: Vec<String> = note.tags.iter().map(|t| t.to_lowercase()).collect();
+        let tags_joined = note.tags.join(" ").to_lowercase();
 
         let mut score = 0;
         let mut matched_all = true;
         for term in &terms {
             let in_title = title.contains(term.as_str());
-            let in_tag = tags.iter().any(|t| t.contains(term.as_str()));
+            let in_tag = tags_joined.contains(term.as_str());
             let in_project = project.contains(term.as_str());
             let in_content = content.contains(term.as_str());
             if !(in_title || in_tag || in_project || in_content) {
@@ -140,5 +140,26 @@ mod tests {
         let notes = vec![note(1, "Judul", "p", &[], "baris pertama\nbaris dengan KATA kunci")];
         let hits = search_notes(&notes, "kata kunci");
         assert!(hits[0].snippet.contains("KATA kunci"));
+    }
+
+    #[test]
+    fn matching_is_case_insensitive_everywhere() {
+        let notes = vec![note(1, "LOGIN Page", "AUTH", &["Bug"], "isi")];
+        assert_eq!(search_notes(&notes, "login").len(), 1);
+        assert_eq!(search_notes(&notes, "auth").len(), 1);
+        assert_eq!(search_notes(&notes, "BUG").len(), 1);
+    }
+
+    #[test]
+    fn title_match_falls_back_to_excerpt_snippet() {
+        let notes = vec![note(1, "Judul Unik", "p", &[], "baris isi biasa")];
+        let hits = search_notes(&notes, "unik");
+        assert_eq!(hits[0].snippet, "baris isi biasa");
+    }
+
+    #[test]
+    fn extra_whitespace_in_query_is_ignored() {
+        let notes = vec![note(1, "alpha beta", "p", &[], "gamma")];
+        assert_eq!(search_notes(&notes, "  alpha    beta  ").len(), 1);
     }
 }
