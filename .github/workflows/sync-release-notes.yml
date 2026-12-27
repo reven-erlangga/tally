@@ -97,9 +97,76 @@ jobs:
           echo "missing=false" >> "$GITHUB_OUTPUT"
 
   ensure-appimage:
-    name: Backfill AppImage and assets
+    name: Backfill AppImage from release tarball
     needs: check-appimage
     if: needs.check-appimage.outputs.missing == 'true'
-    uses: ./.github/workflows/release.yml
-    with:
-      tag: ${{ needs.check-appimage.outputs.tag }}
+    runs-on: ubuntu-latest
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      TAG: ${{ needs.check-appimage.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AppImage tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             file ca-certificates curl \
+            libxkbcommon0 libxkbcommon-x11-0 libxcursor1 libxi6 \
+            libxcb1 libxcb-xkb1 libx11-6 libx11-xcb1 libwayland-client0 \
+            libfontconfig1 libfreetype6 libegl1 libgl1 libvulkan1
+
+      - name: Package AppImage from existing release tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tarball="tally-${TAG}-linux-x86_64.tar.gz"
+          appimage="tally-${TAG}-linux-x86_64.AppImage"
+          rm -rf dl AppDir dist
+          mkdir -p dl dist
+
+          gh release download "$TAG" --pattern "$tarball" --dir dl
+          tar -xzf "dl/${tarball}" -C dl
+
+          install -Dm755 dl/tally AppDir/usr/bin/tally
+          install -Dm644 packaging/tally.desktop AppDir/usr/share/applications/tally.desktop
+          install -Dm644 packaging/tally.png AppDir/usr/share/icons/hicolor/256x256/apps/tally.png
+
+          linuxdeploy="${RUNNER_TEMP}/linuxdeploy-x86_64.AppImage"
+          curl -fsSL -o "${linuxdeploy}" \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
+          chmod +x "${linuxdeploy}"
+
+          libdir=/usr/lib/x86_64-linux-gnu
+          lib_args=()
+          for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libXcursor.so.1 libXi.so.6; do
+            if [[ -e "${libdir}/${lib}" ]]; then
+              lib_args+=(--library "${libdir}/${lib}")
+            fi
+          done
+
+          export LDAI_OUTPUT="${appimage}"
+          "${linuxdeploy}" --appimage-extract-and-run \
+            --appdir AppDir \
+            --executable AppDir/usr/bin/tally \
+            --desktop-file AppDir/usr/share/applications/tally.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/tally.png \
+            "${lib_args[@]}" \
+            --output appimage
+
+          if [[ ! -f "${appimage}" ]]; then
+            produced="$(find . -maxdepth 1 -name '*.AppImage' | head -n1)"
+            if [[ -z "${produced}" ]]; then
+              echo "::error::linuxdeploy did not produce an AppImage"
+              exit 1
+            fi
+            mv "${produced}" "${appimage}"
+          fi
+          chmod +x "${appimage}"
+          cp "dl/${tarball}" dist/
+          mv "${appimage}" dist/
+          (cd dist && sha256sum *.tar.gz *.AppImage > SHA256SUMS)
+          file "dist/${appimage}"
+
+          gh release upload "$TAG" "dist/${appimage}" dist/SHA256SUMS --clobber
+          echo "Uploaded ${appimage} and SHA256SUMS to release ${TAG}."

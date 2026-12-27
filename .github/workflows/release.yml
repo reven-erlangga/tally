@@ -14,12 +14,6 @@ on:
         description: "Existing v* tag to rebuild and re-upload release assets for"
         required: true
         type: string
-  workflow_call:
-    inputs:
-      tag:
-        description: "Existing v* tag to build and publish/update"
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -78,6 +72,11 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           set -euo pipefail
+          # Older tags may predate the packaging assets; reuse them from main.
+          if [[ ! -f packaging/tally.desktop || ! -f packaging/tally.png ]]; then
+            git fetch --depth=1 origin main
+            git checkout FETCH_HEAD -- packaging
+          fi
           rm -rf AppDir
           install -Dm755 target/release/tally AppDir/usr/bin/tally
           install -Dm644 packaging/tally.desktop AppDir/usr/share/applications/tally.desktop
