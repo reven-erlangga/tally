@@ -6,6 +6,10 @@ use std::time::Duration;
 use gpui::{
     Animation, AnimationExt as _, Context, Window, div, ease_in_out, prelude::*, px, rgb,
 };
+use gpui_kit::component::{
+    Sizable as _,
+    button::{Button, ButtonVariants as _},
+};
 
 use crate::app::TallyApp;
 use crate::app::state::{ModalPhase, View};
@@ -51,7 +55,8 @@ impl TallyApp {
     pub fn submit_project(&mut self, cx: &mut Context<Self>) {
         let name = self.project_input.read(cx).content().trim().to_string();
         if name.is_empty() {
-            self.state.project_error = Some("Enter a project name.".to_string());
+            self.state.project_error =
+                Some(self.state.strings().project_name_empty_error.to_string());
             cx.notify();
             return;
         }
@@ -61,10 +66,11 @@ impl TallyApp {
         {
             self.state.project_error = None;
             self.close_project_modal(cx);
-            self.state.set_view(View::Board);
+            // Proyek baru dibuka kanbannya saja (tanpa chart/kartu dashboard).
+            self.state.set_view(View::Kanban);
         } else {
             self.state.project_error =
-                Some("A project with this name already exists.".to_string());
+                Some(self.state.strings().project_name_dup_error.to_string());
             cx.notify();
         }
     }
@@ -79,8 +85,13 @@ impl TallyApp {
 
     pub fn render_project_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
 
-        let mut circles = div().flex().items_center().gap_2();
+        let mut circles = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(t.rtl, |this| this.flex_row_reverse());
         for (ix, hex) in t.project_palette().into_iter().enumerate() {
             let selected = self.state.project_color_selected == ix;
             circles = circles.child(
@@ -134,14 +145,16 @@ impl TallyApp {
                             .line_height(px(t.font_title_lh))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text))
-                            .child("New project"),
+                            .when(t.rtl, |this| this.text_right())
+                            .child(s.new_project_title),
                     )
                     .child(
                         div()
                             .text_size(px(t.font_caption))
                             .line_height(px(t.font_caption_lh))
                             .text_color(rgb(t.text_muted))
-                            .child("Projects group notes into their own kanban board. Create one, then add cards to it."),
+                            .when(t.rtl, |this| this.text_right())
+                            .child(s.new_project_desc),
                     ),
             )
             .child(
@@ -155,7 +168,7 @@ impl TallyApp {
                             .line_height(px(t.font_micro_lh))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_faint))
-                            .child("NAME"),
+                            .child(s.name_label),
                     )
                     .child(
                         div()
@@ -193,7 +206,7 @@ impl TallyApp {
                             .line_height(px(t.font_micro_lh))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(t.text_faint))
-                            .child("COLOR"),
+                            .child(s.color_label),
                     )
                     .child(circles),
             )
@@ -202,42 +215,25 @@ impl TallyApp {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(t.rtl, |this| this.flex_row_reverse())
                     .child(div().flex_1())
                     .child(
-                        div()
-                            .id("project-cancel")
-                            .px_3()
-                            .py_2()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(rgb(t.border))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(t.card_hover)))
-                            .text_size(px(t.font_body_sm))
-                            .line_height(px(t.font_body_sm_lh))
-                            .text_color(rgb(t.text_muted))
+                        Button::new("project-cancel")
+                            .outline()
+                            .small()
+                            .label(s.cancel)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.close_project_modal(cx);
-                            }))
-                            .child("Cancel"),
+                            })),
                     )
                     .child(
-                        div()
-                            .id("project-create")
-                            .px_3()
-                            .py_2()
-                            .rounded_lg()
-                            .bg(rgb(t.accent))
-                            .cursor_pointer()
-                            .hover(|style| style.opacity(0.88))
-                            .text_size(px(t.font_body_sm))
-                            .line_height(px(t.font_body_sm_lh))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.on_accent))
+                        Button::new("project-create")
+                            .primary()
+                            .small()
+                            .label(s.create_project)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.submit_project(cx);
-                            }))
-                            .child("Create project"),
+                            })),
                     ),
             );
 

@@ -5,6 +5,7 @@
 
 use gpui::{AnyElement, Context, Hsla, div, prelude::*, px, rgb};
 use gpui_icons::{LucideIcon, lucide};
+use gpui_kit::component::switch::Switch;
 
 use crate::app::TallyApp;
 use crate::app::settings::{EditorMode, FontSize};
@@ -25,23 +26,41 @@ impl TallyApp {
                 crate::shared::theme::appearance_is_dark(cx.window_appearance());
         }
         let t = self.state.palette();
+        let s = self.state.strings();
+        crate::shared::theme::apply_kit_theme(cx, &t);
         self.search_input.update(cx, |input, _| {
             input.accent = t.accent;
             input.text_color = t.text;
             input.font_size = t.font_body;
             input.font_lh = t.font_body_lh;
+            input.placeholder = s.search_input_placeholder.to_string();
+            input.rtl = t.rtl;
         });
         self.project_input.update(cx, |input, _| {
             input.accent = t.accent;
             input.text_color = t.text;
             input.font_size = t.font_body;
             input.font_lh = t.font_body_lh;
+            input.placeholder = s.project_name_placeholder.to_string();
+            input.rtl = t.rtl;
         });
         cx.notify();
     }
 
+    /// Ganti bahasa. Bila arah teks berubah (LTR↔RTL), counter animasi
+    /// arah dinaikkan agar layout yang ter-mirror beranimasi masuk.
+    pub fn set_language(&mut self, language: crate::shared::i18n::Language, cx: &mut Context<Self>) {
+        let was_rtl = self.state.settings.language.is_rtl();
+        self.state.settings.language = language;
+        if was_rtl != language.is_rtl() {
+            self.state.direction_transition += 1;
+        }
+        self.apply_settings(cx);
+    }
+
     pub fn render_settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let settings = self.state.settings;
         let icon_color: Hsla = rgb(t.text_muted).into();
 
@@ -54,7 +73,11 @@ impl TallyApp {
             let selected = settings.theme == kind;
             theme_segmented = theme_segmented.child(segmented_button(
                 ("theme-option", ix),
-                kind.label(),
+                match kind {
+                    ThemeKind::Dark => s.theme_dark,
+                    ThemeKind::Light => s.theme_light,
+                    ThemeKind::System => s.theme_system,
+                },
                 selected,
                 t,
                 cx,
@@ -66,7 +89,11 @@ impl TallyApp {
         }
 
         // --- Kontrol lingkaran aksen
-        let mut accent_row = div().flex().items_center().gap_2();
+        let mut accent_row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(t.rtl, |this| this.flex_row_reverse());
         for (ix, accent) in Accent::ALL.into_iter().enumerate() {
             let (hex, on_hex) = accent.values(t.is_dark());
             let selected = settings.accent == accent;
@@ -102,7 +129,11 @@ impl TallyApp {
             let selected = settings.font_size == size;
             font_segmented = font_segmented.child(segmented_button(
                 ("font-size", ix),
-                size.label(),
+                match size {
+                    FontSize::Small => s.font_small,
+                    FontSize::Normal => s.font_normal,
+                    FontSize::Large => s.font_large,
+                },
                 selected,
                 t,
                 cx,
@@ -119,7 +150,11 @@ impl TallyApp {
             let selected = settings.editor_mode == mode;
             editor_segmented = editor_segmented.child(segmented_button(
                 ("editor-mode", ix),
-                mode.label(),
+                match mode {
+                    EditorMode::Split => s.mode_split,
+                    EditorMode::Source => s.mode_source,
+                    EditorMode::Preview => s.mode_preview,
+                },
                 selected,
                 t,
                 cx,
@@ -127,6 +162,20 @@ impl TallyApp {
                     this.state.settings.editor_mode = mode;
                     this.apply_settings(cx);
                 },
+            ));
+        }
+
+        // --- Kontrol segmented: bahasa (label endonim selalu tetap)
+        let mut language_segmented = segmented_container(t);
+        for (ix, language) in crate::shared::i18n::Language::ALL.into_iter().enumerate() {
+            let selected = settings.language == language;
+            language_segmented = language_segmented.child(segmented_button(
+                ("language-option", ix),
+                language.native_name(),
+                selected,
+                t,
+                cx,
+                move |this, cx| this.set_language(language, cx),
             ));
         }
 
@@ -139,27 +188,38 @@ impl TallyApp {
             .border_color(rgb(t.border))
             .into_any_element();
 
+        let language_card = settings_card(
+            t,
+            vec![setting_row(
+                icon(LucideIcon::Globe, icon_color, t.font_body * 1.3),
+                s.language_title,
+                s.language_desc,
+                language_segmented.into_any_element(),
+                t,
+            )],
+        );
+
         let appearance_card = settings_card(
             t,
             vec![
                 setting_row(
                     icon(LucideIcon::Monitor, icon_color, t.font_body * 1.3),
-                    "Theme",
-                    "Dark, light, or follow your operating system. System updates live when your OS theme changes.",
+                    s.theme_title,
+                    s.theme_desc,
                     theme_segmented.into_any_element(),
                     t,
                 ),
                 setting_row(
                     accent_icon,
-                    "Accent color",
-                    "Used for highlights, primary buttons, and the active state in the sidebar.",
+                    s.accent_title,
+                    s.accent_desc,
                     accent_row.into_any_element(),
                     t,
                 ),
                 setting_row(
                     icon(LucideIcon::Type, icon_color, t.font_body * 1.3),
-                    "Text size",
-                    "Scales all interface typography. Note content keeps its own spacing.",
+                    s.text_size_title,
+                    s.text_size_desc,
                     font_segmented.into_any_element(),
                     t,
                 ),
@@ -170,8 +230,8 @@ impl TallyApp {
             t,
             vec![setting_row(
                 icon(LucideIcon::Columns2, icon_color, t.font_body * 1.3),
-                "Default editor view",
-                "How a note opens when you click a card. You can still switch panes from the editor toolbar.",
+                s.editor_view_title,
+                s.editor_view_desc,
                 editor_segmented.into_any_element(),
                 t,
             )],
@@ -182,9 +242,9 @@ impl TallyApp {
             vec![
                 setting_row(
                     icon(LucideIcon::PanelLeft, icon_color, t.font_body * 1.3),
-                    "Show sidebar",
-                    "The left panel with projects, tags, and settings.",
-                    toggle_switch("toggle-sidebar", settings.show_sidebar, t, cx, |this, cx| {
+                    s.show_sidebar_title,
+                    s.show_sidebar_desc,
+                    toggle_switch("toggle-sidebar", settings.show_sidebar, t, s, cx, |this, cx| {
                         this.state.settings.show_sidebar = !this.state.settings.show_sidebar;
                         this.apply_settings(cx);
                     }),
@@ -192,9 +252,9 @@ impl TallyApp {
                 ),
                 setting_row(
                     icon(LucideIcon::Activity, icon_color, t.font_body * 1.3),
-                    "Reduce motion",
-                    "Turns off page transitions and drag-and-drop animations.",
-                    toggle_switch("toggle-motion", settings.reduce_motion, t, cx, |this, cx| {
+                    s.reduce_motion_title,
+                    s.reduce_motion_desc,
+                    toggle_switch("toggle-motion", settings.reduce_motion, t, s, cx, |this, cx| {
                         this.state.settings.reduce_motion = !this.state.settings.reduce_motion;
                         this.apply_settings(cx);
                     }),
@@ -225,18 +285,20 @@ impl TallyApp {
                                     .line_height(px(t.font_display_lh))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(rgb(t.text))
-                                    .child("Settings"),
+                                    .when(t.rtl, |this| this.text_right())
+                                    .child(s.settings),
                             )
-                            .child(div().mt_7().child(section("Appearance", t, appearance_card)))
-                            .child(div().mt_7().child(section("Editor", t, editor_card)))
-                            .child(div().mt_7().child(section("Interface", t, interface_card)))
+                            .child(div().mt_7().child(section(s.section_language, t, language_card)))
+                            .child(div().mt_7().child(section(s.section_appearance, t, appearance_card)))
+                            .child(div().mt_7().child(section(s.section_editor, t, editor_card)))
+                            .child(div().mt_7().child(section(s.section_interface, t, interface_card)))
                             .child(
                                 div()
                                     .mt_6()
                                     .text_size(px(t.font_caption))
                                     .line_height(px(t.font_caption_lh))
                                     .text_color(rgb(t.text_faint))
-                                    .child("Changes are saved automatically to ~/.config/tally/settings.json"),
+                                    .child(s.settings_saved_note),
                             ),
                     ),
             )
@@ -258,6 +320,7 @@ fn section(label: &str, t: ThemePalette, card: impl IntoElement) -> impl IntoEle
         .child(
             div()
                 .mb_3()
+                .when(t.rtl, |this| this.text_right())
                 .text_size(px(t.font_body))
                 .line_height(px(t.font_body_lh))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -291,6 +354,7 @@ fn setting_row(
         .flex()
         .items_start()
         .gap_4()
+        .when(t.rtl, |this| this.flex_row_reverse())
         .child(
             div()
                 .w(px(t.font_body * 1.45))
@@ -312,6 +376,7 @@ fn setting_row(
                         .text_size(px(t.font_body))
                         .line_height(px(t.font_body_lh))
                         .text_color(rgb(t.text))
+                        .when(t.rtl, |this| this.text_right())
                         .child(title.to_string()),
                 )
                 .child(
@@ -319,6 +384,7 @@ fn setting_row(
                         .text_size(px(t.font_caption))
                         .line_height(px(t.font_caption_lh))
                         .text_color(rgb(t.text_muted))
+                        .when(t.rtl, |this| this.text_right())
                         .child(desc.to_string()),
                 ),
         )
@@ -329,6 +395,7 @@ fn setting_row(
 fn segmented_container(t: ThemePalette) -> gpui::Div {
     div()
         .flex()
+        .when(t.rtl, |this| this.flex_row_reverse())
         .gap_1()
         .p_1()
         .rounded_lg()
@@ -370,6 +437,7 @@ fn toggle_switch(
     id: &'static str,
     value: bool,
     t: ThemePalette,
+    s: &'static crate::shared::i18n::Strings,
     cx: &mut Context<TallyApp>,
     on_click: impl Fn(&mut TallyApp, &mut Context<TallyApp>) + 'static,
 ) -> AnyElement {
@@ -383,29 +451,16 @@ fn toggle_switch(
                 .text_size(px(t.font_caption))
                 .line_height(px(t.font_caption_lh))
                 .text_color(rgb(t.text_muted))
-                .child(if value { "On" } else { "Off" }),
+                .child(if value { s.on_label } else { s.off_label }),
         )
         .child(
-            div()
-                .id(id)
-                .relative()
-                .w(px(44.0))
-                .h(px(24.0))
-                .rounded_full()
-                .bg(if value { rgb(t.accent) } else { rgb(t.border) })
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(2.0))
-                        .left(px(if value { 22.0 } else { 2.0 }))
-                        .w(px(20.0))
-                        .h(px(20.0))
-                        .rounded_full()
-                        .bg(rgb(0xffffff))
-                        .shadow_sm(),
-                ),
+            Switch::new(id)
+                .checked(value)
+                .color(Hsla::from(rgb(t.accent)))
+                .accessibility_label(id)
+                .on_change(cx.listener(move |this, _checked, _, cx| {
+                    on_click(this, cx);
+                })),
         )
         .into_any_element()
 }

@@ -1,7 +1,12 @@
 //! Topbar: logo, vault + pencarian (visual, input asli di tahap berikutnya),
-//! toggle Board/Editor, tombol New Note.
+//! toggle Dashboard/Editor, tombol New Note.
 
 use gpui::{div, prelude::*, px, rgb};
+use gpui_kit::component::{
+    IconName, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    kbd::Kbd,
+};
 
 use crate::app::TallyApp;
 use crate::app::state::View;
@@ -9,6 +14,7 @@ use crate::app::state::View;
 impl TallyApp {
     pub fn render_header(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let view = self.state.view;
         let selected = self.state.selected_note.is_some();
 
@@ -22,13 +28,13 @@ impl TallyApp {
             .border_1()
             .border_color(rgb(t.border));
 
-        for (ix, (label, target)) in [("Board", View::Board), ("Editor", View::Editor)]
+        for (ix, (label, target)) in [(s.dashboard, View::Dashboard), (s.editor, View::Editor)]
             .into_iter()
             .enumerate()
         {
             let active = view == target;
             // Editor hanya bisa dibuka bila ada kartu terpilih.
-            let enabled = target == View::Board || selected;
+            let enabled = target == View::Dashboard || selected;
             toggle = toggle.child(
                 div()
                     .id(("view-toggle", ix))
@@ -46,7 +52,12 @@ impl TallyApp {
                         rgb(t.text_muted)
                     })
                     .on_click(cx.listener(move |this, _, _, _| {
-                        if target == View::Board || this.state.selected_note.is_some() {
+                        if target == View::Dashboard || this.state.selected_note.is_some() {
+                            if target == View::Dashboard {
+                                // Dashboard selalu global (chart & kartu ringkasan).
+                                this.state.project_filter = None;
+                                this.state.tag_filter = None;
+                            }
                             this.state.set_view(target);
                         }
                     }))
@@ -60,6 +71,7 @@ impl TallyApp {
             .flex()
             .items_center()
             .gap_4()
+            .when(t.rtl, |this| this.flex_row_reverse())
             .px_4()
             .bg(rgb(t.sidebar_bg))
             .border_b_1()
@@ -118,39 +130,23 @@ impl TallyApp {
                         div()
                             .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                             .text_color(rgb(t.text_faint))
-                            .child("Search all notes…"),
+                            .child(s.search_placeholder),
                     )
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .px_1()
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(rgb(t.border))
-                            .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
-                            .text_color(rgb(t.text_faint))
-                            .child("Ctrl K"),
-                    ),
+                    .child(Kbd::new(gpui::Keystroke::parse("ctrl-k").unwrap())),
             )
             .child(div().flex_1())
             .child(toggle)
             .child(
-                div()
-                    .id("new-note")
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(rgb(t.accent))
-                    .cursor_pointer()
-                    .hover(|style| style.opacity(0.88))
-                    .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(t.on_accent))
+                Button::new("new-note")
+                    .primary()
+                    .small()
+                    .icon(IconName::Plus)
+                    .label(s.new_note)
                     .on_click(cx.listener(|this, _, _, _| {
                         this.state.add_note(crate::features::vault::note::Status::Backlog);
-                        this.state.set_view(View::Board);
-                    }))
-                    .child("+ New note"),
+                        this.state.set_view(View::Kanban);
+                    })),
             )
     }
 }

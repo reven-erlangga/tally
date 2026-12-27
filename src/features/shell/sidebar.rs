@@ -1,4 +1,4 @@
-//! Sidebar gaya referensi (Spotify): Board di grup atas (pencarian
+//! Sidebar gaya referensi (Spotify): Dashboard di grup atas (pencarian
 //! global lewat header/Ctrl+K), section Library (All Notes), section
 //! Projects (dengan tombol + untuk project baru), section Tags,
 //! dan Settings terpin di paling bawah.
@@ -19,25 +19,26 @@ use crate::shared::theme::ThemePalette;
 impl TallyApp {
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let total = self.state.notes.len();
         let no_filter = self.state.project_filter.is_none() && self.state.tag_filter.is_none();
-        let on_board = self.state.view == View::Board;
-        let on_editor = self.state.view == View::Editor;
+        let on_dashboard = self.state.view == View::Dashboard;
+        let on_kanban = self.state.view == View::Kanban;
 
         // --- Grup atas: Board (pencarian global ada di header / Ctrl+K)
         let mut top = div().flex().flex_col().gap_1().px_2().pt_2();
         top = top.child(self.sidebar_row(
             ("nav-home", 0),
-            icon(LucideIcon::House, if on_board && no_filter { rgb(t.text).into() } else { rgb(t.text_muted).into() }, t.font_body * 1.3),
-            "Board",
+            icon(LucideIcon::House, if on_dashboard && no_filter { rgb(t.text).into() } else { rgb(t.text_muted).into() }, t.font_body * 1.3),
+            s.dashboard,
             None,
-            on_board && no_filter,
+            on_dashboard && no_filter,
             t,
             cx,
             |this, _, _| {
                 this.state.project_filter = None;
                 this.state.tag_filter = None;
-                this.state.set_view(View::Board);
+                this.state.set_view(View::Dashboard);
             },
         ));
 
@@ -45,16 +46,16 @@ impl TallyApp {
         let mut library = div().flex().flex_col().gap_1().px_2();
         library = library.child(self.sidebar_row(
             ("nav-all-notes", 0),
-            icon(LucideIcon::FileText, if no_filter && on_editor { rgb(t.text).into() } else { rgb(t.text_muted).into() }, t.font_body * 1.3),
-            "All Notes",
+            icon(LucideIcon::FileText, if no_filter && on_kanban { rgb(t.text).into() } else { rgb(t.text_muted).into() }, t.font_body * 1.3),
+            s.all_notes,
             Some(total),
-            no_filter && on_editor,
+            no_filter && on_kanban,
             t,
             cx,
             |this, _, _| {
                 this.state.project_filter = None;
                 this.state.tag_filter = None;
-                this.state.set_view(View::Board);
+                this.state.set_view(View::Kanban);
             },
         ));
         // --- Projects: folder per project, label section punya tombol +
@@ -78,7 +79,8 @@ impl TallyApp {
                     } else {
                         Some(click_name.clone())
                     };
-                    this.state.set_view(View::Board);
+                    // Klik proyek = kanban proyek itu saja, tanpa chart/kartu.
+                    this.state.set_view(View::Kanban);
                 },
             ));
         }
@@ -115,7 +117,7 @@ impl TallyApp {
                         } else {
                             Some(click_name.clone())
                         };
-                        this.state.set_view(View::Board);
+                        this.state.set_view(View::Kanban);
                     }))
                     .child(format!("#{name}")),
             );
@@ -134,7 +136,7 @@ impl TallyApp {
                     .text_size(px(t.font_body_sm))
                     .line_height(px(t.font_body_sm_lh))
                     .text_color(rgb(t.text_muted))
-                    .child("Projects"),
+                    .child(s.projects),
             )
             .child(
                 div()
@@ -161,11 +163,11 @@ impl TallyApp {
             .flex()
             .flex_col()
             .child(top)
-            .child(section_label("Library", t))
+            .child(section_label(s.library, t))
             .child(library)
             .child(projects_label)
             .child(projects)
-            .child(section_label("Tags", t))
+            .child(section_label(s.tags, t))
             .child(tags);
 
         div()
@@ -175,7 +177,8 @@ impl TallyApp {
             .flex()
             .flex_col()
             .bg(rgb(t.sidebar_bg))
-            .border_r_1()
+            .when(t.rtl, |this| this.border_l_1())
+            .when(!t.rtl, |this| this.border_r_1())
             .border_color(rgb(t.border))
             .child(scroll)
             .child(
@@ -187,7 +190,7 @@ impl TallyApp {
                     .child(self.sidebar_row(
                         ("nav-settings", 0),
                         icon(LucideIcon::Settings, if self.state.view == View::Settings { rgb(t.text).into() } else { rgb(t.text_muted).into() }, t.font_body * 1.3),
-                        "Settings",
+                        s.settings,
                         None,
                         self.state.view == View::Settings,
                         t,
@@ -216,6 +219,7 @@ impl TallyApp {
             .flex()
             .items_center()
             .gap_3()
+            .when(t.rtl, |this| this.flex_row_reverse())
             .h(px(38.0))
             .px_3()
             .rounded_lg()
@@ -255,7 +259,8 @@ impl TallyApp {
             row = row.child(
                 div()
                     .absolute()
-                    .left(px(-7.0))
+                    .when(t.rtl, |this| this.right(px(-7.0)))
+                    .when(!t.rtl, |this| this.left(px(-7.0)))
                     .top(px(9.0))
                     .w(px(4.0))
                     .h(px(20.0))
@@ -279,9 +284,10 @@ fn icon(icon: LucideIcon, color: Hsla, size: f32) -> AnyElement {
 
 fn section_label(label: &str, t: ThemePalette) -> impl IntoElement {
     div()
-        .pl(px(20.0))
+        .px(px(20.0))
         .pt(px(18.0))
         .pb(px(6.0))
+        .when(t.rtl, |this| this.text_right())
         .text_size(px(t.font_body_sm))
         .line_height(px(t.font_body_sm_lh))
         .text_color(rgb(t.text_muted))

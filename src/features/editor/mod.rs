@@ -5,6 +5,11 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{PathPromptOptions, div, img, prelude::*, px, rgb};
+use gpui_kit::component::{
+    IconName, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
+};
 
 use crate::app::TallyApp;
 use crate::features::vault::markdown::Block;
@@ -16,6 +21,7 @@ use crate::shared::ui::pill;
 impl TallyApp {
     pub fn render_editor(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let Some(note) = self.state.selected() else {
             return div()
                 .flex_1()
@@ -26,7 +32,7 @@ impl TallyApp {
                     div()
                         .text_size(px(t.font_body_sm)).line_height(px(t.font_body_sm_lh))
                         .text_color(rgb(t.text_faint))
-                        .child("Pilih kartu di board untuk membuka note."),
+                        .child(s.select_note_hint),
                 )
                 .into_any();
         };
@@ -41,11 +47,17 @@ impl TallyApp {
         let tags = note.tags.clone();
         let content = note.content.clone();
 
-        let mut meta = div().flex().items_center().gap_2().flex_1().min_w_0();
+        let mut meta = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_1()
+            .min_w_0()
+            .when(t.rtl, |this| this.flex_row_reverse());
         meta = meta
             .child(
                 div()
-                    .id("back-to-board")
+                    .id("back-to-dashboard")
                     .flex()
                     .items_center()
                     .gap_1()
@@ -59,8 +71,8 @@ impl TallyApp {
                     .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t.text_muted))
-                    .on_click(cx.listener(|this, _, _, _| this.state.set_view(View::Board)))
-                    .child("← Board"),
+                    .on_click(cx.listener(|this, _, _, _| this.state.set_view(View::Dashboard)))
+                    .child(s.back_to_dashboard),
             )
             .child(
                 div()
@@ -71,8 +83,8 @@ impl TallyApp {
                     .text_color(rgb(t.text))
                     .child(title),
             )
-            .child(pill(status.label(), t.status_color(status)))
-            .child(pill(priority.label(), t.priority_color(priority)))
+            .child(pill(s.status_label(status), t.status_color(status)))
+            .child(pill(s.priority_label(priority), t.priority_color(priority)))
             .child(pill(
                 &project,
                 t.project_color_by_index(self.state.project_color_index(&project)),
@@ -81,7 +93,7 @@ impl TallyApp {
                 div()
                     .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                     .text_color(rgb(t.text_faint))
-                    .child(format!("Updated {updated}")),
+                    .child(s.updated_label.replace("{when}", &updated)),
             );
 
         if let Some(due) = &due {
@@ -89,7 +101,7 @@ impl TallyApp {
                 div()
                     .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                     .text_color(rgb(t.text_muted))
-                    .child(format!("Due {due}")),
+                    .child(s.due_label.replace("{date}", due)),
             );
         }
 
@@ -113,6 +125,7 @@ impl TallyApp {
         let mut panes = div()
             .flex()
             .flex_row()
+            .when(t.rtl, |this| this.flex_row_reverse())
             .gap_3()
             .flex_1()
             .min_h_0();
@@ -146,15 +159,16 @@ impl TallyApp {
         cx: &mut gpui::Context<Self>,
     ) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let snippets: [(&str, &str); 8] = [
-            ("Bullet", "- Item baru\n"),
-            ("Numbered", "1. Item baru\n"),
-            ("Todo", "- [ ] Task baru\n"),
-            ("Heading", "## Heading baru\n"),
-            ("Quote", "> Kutipan\n"),
-            ("Callout", "> [!note] Catatan penting\n"),
-            ("Code", "```\ncode\n```\n"),
-            ("Divider", "---\n"),
+            (s.block_bullet, "- Item baru\n"),
+            (s.block_numbered, "1. Item baru\n"),
+            (s.block_todo, "- [ ] Task baru\n"),
+            (s.block_heading, "## Heading baru\n"),
+            (s.block_quote, "> Kutipan\n"),
+            (s.block_callout, "> [!note] Catatan penting\n"),
+            (s.block_code, "```\ncode\n```\n"),
+            (s.block_divider, "---\n"),
         ];
 
         let mut bar = div()
@@ -167,47 +181,31 @@ impl TallyApp {
                     .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t.text_faint))
-                    .child("+ Block:"),
+                    .child(s.block_label),
             );
 
         for (ix, (label, snippet)) in snippets.into_iter().enumerate() {
             bar = bar.child(
-                div()
-                    .id(("insert-block", ix))
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(t.border))
-                    .bg(rgb(t.panel_bg))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(t.card_hover)))
-                    .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
-                    .text_color(rgb(t.text_muted))
+                Button::new(("insert-block", ix))
+                    .small()
+                    .outline()
+                    .label(label)
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.state.append_block(note_id, snippet);
-                    }))
-                    .child(label),
+                    })),
             );
         }
 
         bar.child(
-            div()
-                .id("insert-image")
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(t.accent))
-                .cursor_pointer()
-                .hover(|style| style.opacity(0.8))
-                .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(t.accent))
+            Button::new("insert-image")
+                .primary()
+                .outline()
+                .small()
+                .icon(IconName::Plus)
+                .label(s.block_image)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.upload_image(note_id, cx);
-                }))
-                .child("Image…"),
+                })),
         )
     }
 
@@ -218,7 +216,7 @@ impl TallyApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Pilih gambar untuk note".into()),
+            prompt: Some(self.state.strings().pick_image_prompt.into()),
         });
 
         cx.spawn(async move |weak, cx| {
@@ -296,7 +294,7 @@ impl TallyApp {
             );
         }
 
-        pane("SOURCE · note.md", body, t)
+        pane(self.state.strings().source_label, body, t)
     }
 
     fn render_preview_pane(
@@ -306,6 +304,7 @@ impl TallyApp {
         cx: &mut gpui::Context<Self>,
     ) -> impl IntoElement {
         let t = self.state.palette();
+        let s = self.state.strings();
         let mut body = div()
             .id("preview-scroll")
             .flex_1()
@@ -327,6 +326,7 @@ impl TallyApp {
                     body.child(
                         size.font_weight(gpui::FontWeight::BOLD)
                             .text_color(rgb(t.text))
+                            .when(t.rtl, |this| this.text_right())
                             .when(level == 1, |this| {
                                 this.border_b_1().border_color(rgb(t.border)).pb_2()
                             })
@@ -336,8 +336,8 @@ impl TallyApp {
                 Block::Paragraph(text) => body.child(
                     div()
                         .text_size(px(t.font_body_l)).line_height(px(t.font_body_l_lh))
-                        .line_height(px(24.0))
                         .text_color(rgb(t.text))
+                        .when(t.rtl, |this| this.text_right())
                         .child(text),
                 ),
                 Block::Task { done, text, line } => body.child(
@@ -345,32 +345,16 @@ impl TallyApp {
                         .flex()
                         .items_start()
                         .gap_2()
+                        .when(t.rtl, |this| this.flex_row_reverse())
                         .child(
-                            div()
-                                .id(("task", line))
-                                .mt_1()
-                                .w(px(18.0))
-                                .h(px(18.0))
-                                .flex_shrink_0()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(if done {
-                                    rgb(t.accent)
-                                } else {
-                                    rgb(t.border)
-                                })
-                                .when(done, |this| this.bg(rgb(t.accent)))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(rgb(t.on_accent))
-                                .on_click(cx.listener(move |this, _, _, _| {
-                                    this.state.toggle_task(note_id, line);
-                                }))
-                                .child(if done { "\u{2713}" } else { "" }),
+                            div().mt_1().child(
+                                Checkbox::new(("task", line))
+                                    .checked(done)
+                                    .accessibility_label(s.toggle_task)
+                                    .on_change(cx.listener(move |this, _checked, _, _| {
+                                        this.state.toggle_task(note_id, line);
+                                    })),
+                            ),
                         )
                         .child(
                             div()
@@ -387,14 +371,17 @@ impl TallyApp {
                     div()
                         .flex()
                         .gap_2()
-                        .pl(px(depth as f32 * 18.0))
+                        .when(t.rtl, |this| this.flex_row_reverse())
+                        .when(!t.rtl, |this| this.pl(px(depth as f32 * 18.0)))
+                        .when(t.rtl, |this| this.pr(px(depth as f32 * 18.0)))
                         .child(div().text_color(rgb(t.accent)).child("•"))
-                        .child(div().flex_1().text_size(px(t.font_body_l)).line_height(px(t.font_body_l_lh)).text_color(rgb(t.text)).child(text)),
+                        .child(div().flex_1().text_size(px(t.font_body_l)).line_height(px(t.font_body_l_lh)).text_color(rgb(t.text)).when(t.rtl, |this| this.text_right()).child(text)),
                 ),
                 Block::Ordered { text, number } => body.child(
                     div()
                         .flex()
                         .gap_2()
+                        .when(t.rtl, |this| this.flex_row_reverse())
                         .child(
                             div()
                                 .w(px(26.0))
@@ -411,6 +398,7 @@ impl TallyApp {
                         .flex()
                         .items_start()
                         .gap_2()
+                        .when(t.rtl, |this| this.flex_row_reverse())
                         .p_3()
                         .rounded_lg()
                         .bg(rgb(t.accent).opacity(0.10))
@@ -437,7 +425,12 @@ impl TallyApp {
                                 .flex_1()
                                 .text_size(px(t.font_body_l)).line_height(px(t.font_body_l_lh))
                                 .text_color(rgb(t.text))
-                                .child(text),
+                                .when(t.rtl, |this| this.text_right())
+                                .child(if text.is_empty() {
+                                    s.callout_default.to_string()
+                                } else {
+                                    text
+                                }),
                         ),
                 ),
                 Block::Image { alt, src } => {
@@ -461,7 +454,7 @@ impl TallyApp {
                                 .border_color(rgb(t.border))
                                 .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                                 .text_color(rgb(t.text_faint))
-                                .child(format!("Gambar tidak ditemukan: {src}")),
+                                .child(s.image_not_found.replace("{src}", &src)),
                         );
                     }
                     body.child(img_block)
@@ -476,6 +469,7 @@ impl TallyApp {
                         .flex_col();
                     let mut header_row = div()
                         .flex()
+                        .when(t.rtl, |this| this.flex_row_reverse())
                         .bg(rgb(t.card_bg))
                         .border_b_1()
                         .border_color(rgb(t.border));
@@ -488,13 +482,14 @@ impl TallyApp {
                                 .text_size(px(t.font_body_sm)).line_height(px(t.font_body_sm_lh))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(t.text_muted))
+                                .when(t.rtl, |this| this.text_right())
                                 .child(header.clone()),
                         );
                     }
                     table = table.child(header_row);
                     let last = rows.len().saturating_sub(1);
                     for (ri, row) in rows.iter().enumerate() {
-                        let mut cells = div().flex();
+                        let mut cells = div().flex().when(t.rtl, |this| this.flex_row_reverse());
                         if ri < last {
                             cells = cells.border_b_1().border_color(rgb(t.border));
                         }
@@ -506,6 +501,7 @@ impl TallyApp {
                                     .py_1()
                                     .text_size(px(t.font_body_sm)).line_height(px(t.font_body_sm_lh))
                                     .text_color(rgb(t.text))
+                                    .when(t.rtl, |this| this.text_right())
                                     .child(cell.clone()),
                             );
                         }
@@ -533,9 +529,9 @@ impl TallyApp {
                 ),
                 Block::Quote(text) => body.child(
                     div()
-                        .border_l_2()
+                        .when(!t.rtl, |this| this.border_l_2().pl_3())
+                        .when(t.rtl, |this| this.border_r_2().pr_3().text_right())
                         .border_color(rgb(t.accent))
-                        .pl_3()
                         .italic()
                         .text_size(px(t.font_body_l)).line_height(px(t.font_body_l_lh))
                         .text_color(rgb(t.text_muted))
@@ -544,7 +540,7 @@ impl TallyApp {
             };
         }
 
-        pane("PREVIEW", body, t)
+        pane(self.state.strings().preview_label, body, t)
     }
 }
 
