@@ -151,11 +151,9 @@ pub fn parse(content: &str) -> Vec<Block> {
             if let Some(rest) = quote.strip_prefix("[!") {
                 if let Some((_, text)) = rest.split_once(']') {
                     let text = text.trim();
-                    blocks.push(Block::Callout(if text.is_empty() {
-                        "Catatan".to_string()
-                    } else {
-                        clean_inline(text)
-                    }));
+                    // Teks kosong dibiarkan kosong — label default callout
+                    // ditentukan lokalisasi saat render.
+                    blocks.push(Block::Callout(clean_inline(text)));
                     continue;
                 }
             }
@@ -238,5 +236,59 @@ mod tests {
         let md = "# T\n- [ ] a\n- [x] b";
         assert_eq!(toggle_task(md, 1), "# T\n- [x] a\n- [x] b");
         assert_eq!(toggle_task(md, 2), "# T\n- [ ] a\n- [ ] b");
+    }
+
+    #[test]
+    fn empty_and_blank_content_has_no_blocks() {
+        assert!(parse("").is_empty());
+        assert!(parse("\n\n   \n").is_empty());
+    }
+
+    #[test]
+    fn unclosed_code_fence_still_yields_code_block() {
+        let blocks = parse("```rust\nlet x = 1;");
+        assert_eq!(blocks, vec![Block::Code("let x = 1;".into())]);
+    }
+
+    #[test]
+    fn seven_hashes_is_not_a_heading() {
+        let blocks = parse("####### bukan heading");
+        assert_eq!(blocks.len(), 1);
+        assert!(matches!(blocks[0], Block::Paragraph(_)));
+    }
+
+    #[test]
+    fn malformed_image_is_a_paragraph() {
+        let blocks = parse("![alt](tidak-ditutup");
+        assert_eq!(blocks.len(), 1);
+        assert!(matches!(blocks[0], Block::Paragraph(_)));
+    }
+
+    #[test]
+    fn ordered_list_supports_parenthesis_style() {
+        let blocks = parse("1) satu\n2) dua");
+        assert_eq!(
+            blocks[0],
+            Block::Ordered { text: "satu".into(), number: "1".into() }
+        );
+        assert_eq!(
+            blocks[1],
+            Block::Ordered { text: "dua".into(), number: "2".into() }
+        );
+    }
+
+    #[test]
+    fn toggle_task_out_of_range_is_a_noop() {
+        let md = "- [ ] a";
+        assert_eq!(toggle_task(md, 99), md);
+    }
+
+    #[test]
+    fn table_rows_stop_at_non_table_line() {
+        let md = "| A |\n|---|\n| 1 |\nparagraf setelahnya";
+        let blocks = parse(md);
+        assert_eq!(blocks.len(), 2);
+        assert!(matches!(blocks[0], Block::Table { .. }));
+        assert_eq!(blocks[1], Block::Paragraph("paragraf setelahnya".into()));
     }
 }
