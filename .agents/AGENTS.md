@@ -52,41 +52,130 @@ Tally uses a **trunk + tags** release model. Do not invent a branching model.
    - Keep `main` green: CI (`.github/workflows/ci.yml`) runs tests and build
      on pushes to `main` and on pull requests.
 
+## Tag and Release Notes Rules (MUST follow)
+
+Tag names, tag messages, and release notes are part of the public API. Follow
+these rules exactly.
+
+### Tag naming
+
+- Format: `vMAJOR.MINOR.PATCH` for stable, or
+  `vMAJOR.MINOR.PATCH-alpha.N` / `-beta.N` / `-rc.N` for pre-releases.
+- Always lowercase, always the `v` prefix, no spaces, no build metadata
+  (`+build`), no custom prefixes like `release-`.
+- Prerelease number `N` starts at `1` and increases by one for each new
+  pre-release of the same version (`beta.1`, `beta.2`, ..., `rc.1`).
+- The tag minus the leading `v` MUST equal `version` in `Cargo.toml` before
+  tagging, and `Cargo.lock` must be updated in the same commit.
+- Never reuse a tag name after it has been pushed. Never move, delete, or
+  force-push a released tag; if a pre-release is wrong, publish the next
+  `-beta.N+1` / `-rc.N+1` tag.
+
+### Annotated tag message
+
+- Always create an **annotated** tag with `git tag -a`. Lightweight tags are
+  not allowed for releases.
+- Tag message format (first line identical to the release title):
+
+  ```
+  Tally vX.Y.Z-beta.N
+
+  <One-line summary of what this release is, in English, imperative or noun phrase.>
+  ```
+
+  Example: `Tally v0.1.0-beta.1` / `First public pre-release: dashboard, Kanban, Markdown editor, search.`
+- Do not put the full changelog in the tag message; the full notes live in the
+  release notes file below.
+
+### Release notes file
+
+- Every release tag MUST have a curated notes file at
+  `docs/releases/<tag>.md` (for example `docs/releases/v0.1.0-beta.1.md`),
+  committed to `main` **before** the tag is created. The file must exist at the
+  tagged commit.
+- Required structure, in English:
+
+  ```markdown
+  # Tally vX.Y.Z-beta.N
+
+  One-paragraph summary (state clearly that it is a pre-release for pre-release versions).
+
+  ## Highlights
+
+  - User-facing changes, one bullet each.
+
+  ## Fixes
+
+  - Bug fixes since the previous release (omit if none).
+
+  ## Known limitations
+
+  - What does not work yet or caveats users must know.
+
+  ## Install
+
+  Short download/verify/extract/run instructions for the release assets.
+  ```
+
+- Keep notes user-facing (no internal refactors unless they affect users), no
+  secrets or private information, and mention the actual assets attached to
+  the release: `tally-<tag>-linux-x86_64.AppImage`,
+  `tally-<tag>-linux-x86_64.tar.gz`, and `SHA256SUMS`.
+- The release workflow uses `docs/releases/<tag>.md` as the GitHub Release
+  body when it exists (falling back to generated notes only if missing). A
+  later edit to the notes file on `main` is synced to the published release
+  by `.github/workflows/sync-release-notes.yml`.
+
+### Release assets
+
+Every tagged release builds and attaches:
+
+- `tally-<tag>-linux-x86_64.AppImage` (self-contained Linux AppImage built
+  with linuxdeploy from `packaging/tally.desktop` and `packaging/tally.png`);
+- `tally-<tag>-linux-x86_64.tar.gz` (plain release binary);
+- `SHA256SUMS` covering both artifacts.
+
 ## Release Commands
 
 Pre-release (beta/rc):
 
 ```bash
 # 1. Edit Cargo.toml: version = "0.2.0-beta.1"
+# 2. Write docs/releases/v0.2.0-beta.1.md (see structure above)
 cargo build --locked
-git add Cargo.toml Cargo.lock
+git add Cargo.toml Cargo.lock docs/releases/v0.2.0-beta.1.md
 git commit -m "chore(release): v0.2.0-beta.1"
-git tag -a v0.2.0-beta.1 -m "v0.2.0-beta.1"
+git tag -a v0.2.0-beta.1 -m $'Tally v0.2.0-beta.1\n\nSecond public beta: <one-line summary>.'
 cargo test --locked
 git push origin main
 git push origin v0.2.0-beta.1
 # Pushing the tag runs .github/workflows/release.yml, which builds the
-# binary and creates a GitHub Release with --prerelease.
+# tarball + AppImage and creates a GitHub Release with --prerelease.
 ```
 
 Stable:
 
 ```bash
 # 1. Edit Cargo.toml: version = "0.2.0" (drop the -beta/-rc suffix)
+# 2. Write docs/releases/v0.2.0.md (see structure above)
 cargo build --locked
-git add Cargo.toml Cargo.lock
+git add Cargo.toml Cargo.lock docs/releases/v0.2.0.md
 git commit -m "chore(release): v0.2.0"
-git tag -a v0.2.0 -m "v0.2.0"
+git tag -a v0.2.0 -m $'Tally v0.2.0\n\nFirst stable release.'
 cargo test --locked
 git push origin main
 git push origin v0.2.0
 # Pushing the tag runs .github/workflows/release.yml, which builds the
-# binary and creates a stable GitHub Release (no --prerelease flag).
+# tarball + AppImage and creates a stable GitHub Release (no --prerelease flag).
 ```
 
-If CI is unavailable and a release must be created manually:
-`gh release create vX.Y.Z-beta.N --prerelease --generate-notes` for
-pre-releases, and without `--prerelease` for stable.
+If CI is unavailable and a release must be created manually, create the notes
+file first and use `gh release create vX.Y.Z-beta.N dist/* --title "Tally
+vX.Y.Z-beta.N" --notes-file docs/releases/vX.Y.Z-beta.N.md --prerelease`
+(for pre-releases; omit `--prerelease` for stable). To rebuild assets for an
+already-tagged release, run the Release workflow manually via
+`workflow_dispatch` with the tag name; it uploads assets with `--clobber` and
+keeps the prerelease flag.
 
 ## Quick Reference
 
