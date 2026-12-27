@@ -122,7 +122,7 @@ Tally stands on the work of other open-source projects.
 1. Changes are made on a branch and merged into `main`.
 2. Releases are tags on `main`, not separate branches. Stable and pre-release come from the same branch.
 3. Tags with a suffix (`v0.1.0-beta.1`, `v0.1.0-rc.1`) become GitHub **pre-releases**; a plain `v0.1.0` tag becomes the **stable** release.
-4. Pushing a `v*` tag runs the release workflow: it checks the tag against `Cargo.toml`, runs the test suite, builds the Linux binary, attaches `SHA256SUMS`, and publishes the GitHub release automatically.
+4. Every tag has curated notes at `docs/releases/<tag>.md`. Pushing a `v*` tag runs the release workflow: it checks the tag against `Cargo.toml`, runs the test suite, builds the Linux binary and AppImage, attaches `SHA256SUMS`, and publishes the GitHub release automatically.
 5. Between a beta/rc tag and its stable tag, only fixes land on `main`.
 6. Every push to `main` and every pull request runs tests and a debug build in CI.
 
@@ -150,12 +150,17 @@ If Tally runs, or doesn't run, on your setup, [open an issue](https://github.com
 > [!WARNING]
 > Tally is still in beta. Notes are in-memory sample data in this preview, so don't use it for notes you can't afford to lose yet.
 
-1. **Download** the Linux archive from the [latest pre-release](https://github.com/reven-erlangga/tally/releases) and `SHA256SUMS`.
+1. **Download** the Linux AppImage (or the tarball) from the [latest pre-release](https://github.com/reven-erlangga/tally/releases) together with `SHA256SUMS`.
 2. **Verify** the download:
    ```sh
    sha256sum -c SHA256SUMS
    ```
-3. **Extract and run**:
+3. **Run the AppImage**:
+   ```sh
+   chmod +x tally-v0.1.0-beta.1-linux-x86_64.AppImage
+   ./tally-v0.1.0-beta.1-linux-x86_64.AppImage
+   ```
+   Or extract the plain tarball:
    ```sh
    tar -xzf tally-v0.1.0-beta.1-linux-x86_64.tar.gz
    ./tally
@@ -209,7 +214,7 @@ Released binaries are built from these sources by the release workflow in [`.git
 - [x] Projects, tags, and activity history
 - [x] Four languages: English, Indonesian, Malay, Arabic (RTL)
 - [x] Light/dark/system themes, five accents, font sizes, reduce motion
-- [x] Tag-driven pre-release and stable release pipeline
+- [x] Tag-driven pre-release and stable release pipeline with AppImage artifacts
 - [x] **Now:** First public pre-release (`v0.1.0-beta.1`)
 - [ ] **Next:** File-vault storage (Markdown files with frontmatter on disk)
 - [ ] **Later:** Auto-update, more platforms, plugin/theme packs
