@@ -15,12 +15,13 @@ pub enum Status {
 impl Status {
     pub const ALL: [Status; 4] = [Status::Backlog, Status::Todo, Status::InProgress, Status::Done];
 
-    pub fn label(self) -> &'static str {
+    /// Indeks kolom kanban (0–3) mengikuti urutan `ALL`.
+    pub fn idx(self) -> usize {
         match self {
-            Status::Backlog => "Backlog",
-            Status::Todo => "Todo",
-            Status::InProgress => "In Progress",
-            Status::Done => "Done",
+            Status::Backlog => 0,
+            Status::Todo => 1,
+            Status::InProgress => 2,
+            Status::Done => 3,
         }
     }
 }
@@ -33,13 +34,6 @@ pub enum Priority {
 }
 
 impl Priority {
-    pub fn label(self) -> &'static str {
-        match self {
-            Priority::Low => "Low",
-            Priority::Medium => "Medium",
-            Priority::High => "High",
-        }
-    }
 }
 
 /// Project/group pemilik kartu. Terdaftar eksplisit di state agar

@@ -1,5 +1,6 @@
 //! Seed data dummy untuk UI v1. Nanti diganti pembacaan vault `.md` dari disk.
 
+use crate::features::vault::activity::{Activity, ActivityKind};
 use crate::features::vault::note::{Note, Priority, Status};
 
 fn note(
@@ -139,4 +140,35 @@ pub fn seed_notes() -> Vec<Note> {
             "# Onboarding\n\nVault contoh berisi 3 project dummy agar user langsung melihat board ter-group.\n\n## Langkah\n\n1. Pilih folder vault\n2. Board langsung terisi dari file .md\n  - status dari frontmatter\n  - group dari nama project\n\n---\n\n> [!note] Semua blok ini dirender preview, bukan teks polos.\n\n| Blok | Dukungan |\n|---|---|\n| Bullet + numbered | Ya |\n| Tabel | Ya |\n| Gambar | Ya |\n\n- [ ] Sertakan file `board.toml` contoh",
         ),
     ]
+}
+
+/// Riwayat aktivitas awal diturunkan dari seed notes: catatan selesai
+/// menjadi "menyelesaikan", yang sedang berjalan menjadi "memindahkan ke
+/// Sedang Berlangsung", sisanya "membuat". Diurutkan dari yang terbaru.
+pub fn seed_activities(notes: &[Note]) -> Vec<Activity> {
+    let mut activities: Vec<Activity> = notes
+        .iter()
+        .map(|note| {
+            let (kind, from, to) = match note.status {
+                Status::Done => (ActivityKind::Completed, None, Some(Status::Done)),
+                Status::InProgress => (
+                    ActivityKind::Moved,
+                    Some(Status::Todo),
+                    Some(Status::InProgress),
+                ),
+                status => (ActivityKind::Created, None, Some(status)),
+            };
+            Activity {
+                kind,
+                note: note.title.clone(),
+                project: note.project.clone(),
+                from,
+                to,
+                at: note.updated.clone(),
+            }
+        })
+        .collect();
+    activities.sort_by_key(|a| Activity::recency_rank(&a.at));
+    activities.truncate(12);
+    activities
 }
