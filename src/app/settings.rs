@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::shared::i18n::Language;
 use crate::shared::theme::{Accent, ThemeKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,14 +17,6 @@ pub enum FontSize {
 
 impl FontSize {
     pub const ALL: [FontSize; 3] = [FontSize::Small, FontSize::Normal, FontSize::Large];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            FontSize::Small => "Small",
-            FontSize::Normal => "Normal",
-            FontSize::Large => "Large",
-        }
-    }
 
     pub fn scale(self) -> f32 {
         match self {
@@ -44,13 +37,6 @@ pub enum EditorMode {
 impl EditorMode {
     pub const ALL: [EditorMode; 3] = [EditorMode::Split, EditorMode::Source, EditorMode::Preview];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            EditorMode::Split => "Split",
-            EditorMode::Source => "Source",
-            EditorMode::Preview => "Preview",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -61,6 +47,9 @@ pub struct Settings {
     pub editor_mode: EditorMode,
     pub show_sidebar: bool,
     pub reduce_motion: bool,
+    /// Field baru: file lama tanpa field ini tetap terbaca (default English).
+    #[serde(default)]
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -72,6 +61,7 @@ impl Default for Settings {
             editor_mode: EditorMode::Split,
             show_sidebar: true,
             reduce_motion: false,
+            language: Language::English,
         }
     }
 }
@@ -102,5 +92,59 @@ pub fn save(settings: &Settings) {
     }
     if let Ok(json) = serde_json::to_string_pretty(settings) {
         let _ = std::fs::write(path, json);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::theme::{Accent, ThemeKind};
+
+    #[test]
+    fn settings_roundtrip_through_json() {
+        let settings = Settings {
+            theme: ThemeKind::System,
+            accent: Accent::Violet,
+            font_size: FontSize::Large,
+            editor_mode: EditorMode::Preview,
+            show_sidebar: false,
+            reduce_motion: true,
+            language: Language::Arabic,
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        let decoded: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.theme, ThemeKind::System);
+        assert_eq!(decoded.accent, Accent::Violet);
+        assert_eq!(decoded.font_size, FontSize::Large);
+        assert_eq!(decoded.editor_mode, EditorMode::Preview);
+        assert!(!decoded.show_sidebar);
+        assert!(decoded.reduce_motion);
+        assert_eq!(decoded.language, Language::Arabic);
+    }
+
+    #[test]
+    fn defaults_are_dark_emerald_normal_split() {
+        let d = Settings::default();
+        assert_eq!(d.theme, ThemeKind::Dark);
+        assert_eq!(d.accent, Accent::Emerald);
+        assert_eq!(d.font_size, FontSize::Normal);
+        assert_eq!(d.editor_mode, EditorMode::Split);
+        assert!(d.show_sidebar);
+        assert!(!d.reduce_motion);
+        assert_eq!(d.language, Language::English);
+    }
+
+    #[test]
+    fn font_size_scales_are_ordered() {
+        assert!(FontSize::Small.scale() < FontSize::Normal.scale());
+        assert!(FontSize::Normal.scale() < FontSize::Large.scale());
+    }
+
+    #[test]
+    fn partial_json_falls_back_to_defaults() {
+        // Field yang hilang membuat decode gagal total -> default dipakai
+        // pemanggil (load), bukan panic.
+        let partial = r#"{"theme":"Light"}"#;
+        assert!(serde_json::from_str::<Settings>(partial).is_err());
     }
 }
