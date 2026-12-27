@@ -34,13 +34,6 @@ pub enum ThemeKind {
 }
 
 impl ThemeKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            ThemeKind::Dark => "Dark",
-            ThemeKind::Light => "Light",
-            ThemeKind::System => "System",
-        }
-    }
 }
 
 /// Apakah penampilan window dari OS adalah dark?
@@ -114,6 +107,8 @@ pub struct ThemePalette {
     pub font_display_lh: f32,
     pub font_mono: f32,
     pub font_mono_lh: f32,
+    /// Arah teks efektif (dari bahasa aktif; di-set `AppState::palette`).
+    pub rtl: bool,
     dark: bool,
 }
 
@@ -166,6 +161,7 @@ impl ThemePalette {
             font_display_lh: 32.0 * s,
             font_mono: 13.0 * s,
             font_mono_lh: 19.0 * s,
+            rtl: false,
             dark,
         }
     }
@@ -227,5 +223,150 @@ impl ThemePalette {
 
     pub fn project_color_by_index(&self, ix: usize) -> Hsla {
         rgb(self.project_palette()[ix % 6]).into()
+    }
+}
+
+/// Salin palet Tally ke Theme global GPUI Kit agar komponen kit
+/// (Button, Switch, Checkbox, dst.) mengikuti tema & aksen aplikasi,
+/// termasuk skala font. Dipanggil sekali saat init dan setiap kali
+/// settings berubah (termasuk pergantian tema OS untuk mode System).
+pub fn apply_kit_theme(cx: &mut gpui::App, palette: &ThemePalette) {
+    use gpui_kit::component::theme::{Theme, ThemeMode};
+
+    let hsla = |hex: u32| Hsla::from(rgb(hex));
+    let accent = hsla(palette.accent);
+    let on_accent = hsla(palette.on_accent);
+    let bg = hsla(palette.bg);
+    let sidebar_bg = hsla(palette.sidebar_bg);
+    let panel_bg = hsla(palette.panel_bg);
+    let card_bg = hsla(palette.card_bg);
+    let card_hover = hsla(palette.card_hover);
+    let border = hsla(palette.border);
+    let text = hsla(palette.text);
+    let text_muted = hsla(palette.text_muted);
+
+    // Mode harus diubah di update terpisah: perubahan mode memuat ulang
+    // tema terdaftar (menimpa colors), jadi edit warna dilakukan setelahnya
+    // agar tidak tertimpa token default kit yang terang.
+    Theme::update(cx, |theme| {
+        theme.mode = if palette.is_dark() {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+    });
+    Theme::update(cx, |theme| {
+        theme.font_size = gpui::px(palette.font_body);
+        theme.mono_font_size = gpui::px(palette.font_mono);
+        theme.colors.background = bg;
+        theme.colors.foreground = text;
+        theme.colors.primary = accent;
+        theme.colors.primary_hover = accent.opacity(0.9);
+        theme.colors.primary_active = accent;
+        theme.colors.primary_foreground = on_accent;
+        theme.colors.button_primary = accent;
+        theme.colors.button_primary_hover = accent.opacity(0.9);
+        theme.colors.button_primary_active = accent;
+        theme.colors.button_primary_foreground = on_accent;
+        theme.colors.secondary = card_bg;
+        theme.colors.secondary_hover = card_hover;
+        theme.colors.secondary_active = card_bg;
+        theme.colors.secondary_foreground = text;
+        theme.colors.button_secondary = card_bg;
+        theme.colors.button_secondary_hover = card_hover;
+        theme.colors.button_secondary_active = card_bg;
+        theme.colors.button_secondary_foreground = text;
+        theme.colors.muted = panel_bg;
+        theme.colors.muted_foreground = text_muted;
+        theme.colors.accent = card_hover;
+        theme.colors.accent_foreground = text;
+        theme.colors.border = border;
+        theme.colors.input = bg;
+        theme.colors.caret = accent;
+        theme.colors.ring = accent;
+        theme.colors.popover = panel_bg;
+        theme.colors.popover_foreground = text;
+        theme.colors.group_box = panel_bg;
+        theme.colors.group_box_foreground = text;
+        theme.colors.sidebar = sidebar_bg;
+        theme.colors.sidebar_foreground = text;
+        theme.colors.sidebar_accent = card_bg;
+        theme.colors.sidebar_accent_foreground = text;
+        theme.colors.sidebar_border = border;
+        theme.colors.sidebar_primary = accent;
+        theme.colors.sidebar_primary_foreground = on_accent;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dark_and_light_palettes_differ() {
+        let dark = ThemePalette::resolve(ThemeKind::Dark, Accent::Emerald, 1.0, false);
+        let light = ThemePalette::resolve(ThemeKind::Light, Accent::Emerald, 1.0, true);
+        assert_ne!(dark.bg, light.bg);
+        assert_ne!(dark.text, light.text);
+        assert!(dark.is_dark());
+        assert!(!light.is_dark());
+    }
+
+    #[test]
+    fn system_theme_follows_the_os_flag() {
+        let when_os_dark = ThemePalette::resolve(ThemeKind::System, Accent::Sky, 1.0, true);
+        let when_os_light = ThemePalette::resolve(ThemeKind::System, Accent::Sky, 1.0, false);
+        let forced_dark = ThemePalette::resolve(ThemeKind::Dark, Accent::Sky, 1.0, false);
+        assert_eq!(when_os_dark.bg, forced_dark.bg);
+        assert_ne!(when_os_dark.bg, when_os_light.bg);
+    }
+
+    #[test]
+    fn font_scale_multiplies_the_type_scale() {
+        let small = ThemePalette::resolve(ThemeKind::Dark, Accent::Emerald, 0.92, false);
+        let normal = ThemePalette::resolve(ThemeKind::Dark, Accent::Emerald, 1.0, false);
+        let large = ThemePalette::resolve(ThemeKind::Dark, Accent::Emerald, 1.08, false);
+        assert!(small.font_body < normal.font_body);
+        assert!(normal.font_body < large.font_body);
+        assert!((normal.font_body_l - 15.0).abs() < 0.01);
+        assert!((normal.font_mono_lh - 19.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn every_accent_has_distinct_on_accent_values() {
+        for kind in [ThemeKind::Dark, ThemeKind::Light] {
+            let mut seen = Vec::new();
+            for accent in Accent::ALL {
+                let (hex, on_hex) = accent.values(kind == ThemeKind::Dark);
+                assert!(!seen.contains(&hex), "accent hex kembar untuk {accent:?}");
+                seen.push(hex);
+                assert_ne!(hex, on_hex);
+            }
+        }
+    }
+
+    #[test]
+    fn project_color_index_is_stable_and_in_range() {
+        assert_eq!(
+            ThemePalette::project_color_index_for_name("tally"),
+            ThemePalette::project_color_index_for_name("tally")
+        );
+        for name in ["a", "tally", "dotfiles", "infra-notes", ""] {
+            assert!(ThemePalette::project_color_index_for_name(name) < 6);
+        }
+        let palette = ThemePalette::resolve(ThemeKind::Dark, Accent::Emerald, 1.0, false);
+        assert_eq!(palette.project_palette().len(), 6);
+        assert_eq!(palette.project_color_by_index(0), palette.project_color_by_index(6));
+    }
+
+    #[test]
+    fn status_and_priority_colors_track_the_mode() {
+        let dark = ThemePalette::resolve(ThemeKind::Dark, Accent::Emerald, 1.0, false);
+        let light = ThemePalette::resolve(ThemeKind::Light, Accent::Emerald, 1.0, false);
+        assert_ne!(dark.status_color(Status::Done), light.status_color(Status::Done));
+        assert_ne!(
+            dark.priority_color(Priority::High),
+            light.priority_color(Priority::High)
+        );
     }
 }

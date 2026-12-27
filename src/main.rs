@@ -14,20 +14,51 @@ use app::ToggleSearch;
 use app::TallyApp;
 use app::state::AppState;
 
-// Ikon berasal dari crate `gpui-icons` (set Lucide lengkap, ter-embed) —
-// didaftarkan sebagai AssetSource di bawah, tanpa folder aset manual.
+// Ikon: `gpui-icons` menyajikan katalog Lucide lengkap kami
+// (`icons/lucide/...`), komponen GPUI Kit memakai bundle aset kit
+// untuk sisanya — satu AssetSource terdaftar yang mendelegasikan.
+struct CombinedAssets;
+
+impl gpui::AssetSource for CombinedAssets {
+    fn load(
+        &self,
+        path: &str,
+    ) -> gpui::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if path.starts_with(gpui_icons::LUCIDE_ASSET_NAMESPACE) {
+            gpui_icons::LucideAssetSource::new().load(path)
+        } else {
+            gpui_kit::assets::Assets::new("").load(path)
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
+        let mut paths = gpui_icons::LucideAssetSource::new().list(path)?;
+        paths.extend(gpui_kit::assets::Assets::new("").list(path)?);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+}
 
 fn main() {
     application()
-        .with_assets(gpui_icons::LucideAssetSource::new())
+        .with_assets(CombinedAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
+            gpui_kit::init(cx);
             cx.bind_keys([
                 KeyBinding::new("ctrl-k", ToggleSearch, None),
                 KeyBinding::new("cmd-k", ToggleSearch, None),
             ]);
             let settings = app::settings::load();
             let system_dark = shared::theme::appearance_is_dark(cx.window_appearance());
+            let initial_palette = shared::theme::ThemePalette::resolve(
+                settings.theme,
+                settings.accent,
+                settings.font_size.scale(),
+                system_dark,
+            );
+            shared::theme::apply_kit_theme(cx, &initial_palette);
             let bounds = Bounds::centered(None, size(px(1320.0), px(830.0)), cx);
             cx.open_window(
                 WindowOptions {
@@ -57,6 +88,8 @@ fn main() {
                                 shared::theme::appearance_is_dark(app.window_appearance());
                             weak.update(app, |this, cx| {
                                 this.state.system_dark = dark;
+                                let palette = this.state.palette();
+                                shared::theme::apply_kit_theme(cx, &palette);
                                 cx.notify();
                             })
                             .ok();
