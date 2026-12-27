@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Tally
+Comment=Local-first Markdown notes with a dashboard and Kanban board
+Exec=tally %U
+Icon=tally
+Categories=Office;Utility;TextEditor;
+Terminal=false
+StartupNotify=true

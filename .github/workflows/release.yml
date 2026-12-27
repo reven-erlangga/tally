@@ -8,6 +8,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing v* tag to rebuild and re-upload release assets for"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -20,17 +26,22 @@ jobs:
   release:
     name: Build and publish release
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
 
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang cmake \
+            build-essential pkg-config clang cmake file \
             libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libxcb1-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libx11-dev libx11-xcb-dev \
+            libxcursor-dev libxi-dev \
             libfontconfig1-dev libfreetype6-dev libssl-dev libasound2-dev \
             libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev \
             mesa-vulkan-drivers libegl-mesa0 libgl1-mesa-dri
@@ -42,13 +53,13 @@ jobs:
       - name: Check tag matches Cargo.toml
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${RELEASE_TAG#v}"
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
           if [[ -z "$version" || "$tag" != "$version" ]]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match Cargo.toml version '${version}'"
+            echo "::error::Tag ${RELEASE_TAG} does not match Cargo.toml version '${version}'"
             exit 1
           fi
-          echo "Version ${version} matches tag ${GITHUB_REF_NAME}."
+          echo "Version ${version} matches tag ${RELEASE_TAG}."
 
       - name: Run tests
         run: cargo test --locked
@@ -56,29 +67,106 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          rm -rf AppDir
+          install -Dm755 target/release/tally AppDir/usr/bin/tally
+          install -Dm644 packaging/tally.desktop AppDir/usr/share/applications/tally.desktop
+          install -Dm644 packaging/tally.png AppDir/usr/share/icons/hicolor/256x256/apps/tally.png
+
+          linuxdeploy="${RUNNER_TEMP}/linuxdeploy-x86_64.AppImage"
+          curl -fsSL -o "${linuxdeploy}" \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
+          chmod +x "${linuxdeploy}"
+
+          # Bundle libraries the app links or dlopens at runtime. Host-provided
+          # libs (X11, xcb, Wayland, GL/Vulkan) stay on the host so the AppImage
+          # uses the system's display server and GPU drivers.
+          libdir=/usr/lib/x86_64-linux-gnu
+          lib_args=()
+          for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libXcursor.so.1 libXi.so.6; do
+            if [[ -e "${libdir}/${lib}" ]]; then
+              lib_args+=(--library "${libdir}/${lib}")
+            fi
+          done
+
+          export LDAI_OUTPUT="tally-${RELEASE_TAG}-linux-x86_64.AppImage"
+          "${linuxdeploy}" --appimage-extract-and-run \
+            --appdir AppDir \
+            --executable AppDir/usr/bin/tally \
+            --desktop-file AppDir/usr/share/applications/tally.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/tally.png \
+            "${lib_args[@]}" \
+            --output appimage
+
+          if [[ ! -f "${LDAI_OUTPUT}" ]]; then
+            produced="$(find . -maxdepth 1 -name '*.AppImage' | head -n1)"
+            if [[ -z "${produced}" ]]; then
+              echo "::error::linuxdeploy did not produce an AppImage"
+              exit 1
+            fi
+            mv "${produced}" "${LDAI_OUTPUT}"
+          fi
+          chmod +x "${LDAI_OUTPUT}"
+          mkdir -p dist
+          mv "${LDAI_OUTPUT}" dist/
+          file "dist/${LDAI_OUTPUT}"
+
       - name: Package artifacts
         run: |
           set -euo pipefail
           mkdir -p dist
-          asset="tally-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
-          tar -czf "dist/${asset}" -C target/release tally
-          (cd dist && sha256sum "${asset}" > SHA256SUMS)
-          ls -l dist
+          tarball="tally-${RELEASE_TAG}-linux-x86_64.tar.gz"
+          tar -czf "dist/${tarball}" -C target/release tally
+          (cd dist && sha256sum *.tar.gz *.AppImage > SHA256SUMS)
+          ls -lh dist
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          args=(release create "$tag" dist/* --title "Tally ${tag}" --generate-notes)
-          # SemVer pre-release identifiers (anything containing '-') are
-          # published as GitHub pre-releases; plain vX.Y.Z is the stable
-          # release that GitHub marks as Latest.
+          tag="${RELEASE_TAG}"
+          notes_file="docs/releases/${tag}.md"
+          is_prerelease=false
           if [[ "$tag" == *-* ]]; then
-            args+=(--prerelease)
-            echo "Publishing ${tag} as a pre-release."
-          else
-            echo "Publishing ${tag} as a stable release."
+            is_prerelease=true
           fi
-          gh "${args[@]}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Re-run / workflow_dispatch: refresh assets and metadata in place.
+            echo "Release ${tag} already exists; updating assets and metadata."
+            gh release upload "$tag" dist/* --clobber
+            args=(release edit "$tag" --title "Tally ${tag}")
+            if [[ -f "$notes_file" ]]; then
+              args+=(--notes-file "$notes_file")
+              echo "Using curated release notes from ${notes_file}."
+            fi
+            if [[ "$is_prerelease" == "true" ]]; then
+              args+=(--prerelease)
+              echo "Keeping ${tag} as a pre-release."
+            fi
+            gh "${args[@]}"
+          else
+            args=(release create "$tag" dist/* --title "Tally ${tag}")
+            if [[ -f "$notes_file" ]]; then
+              args+=(--notes-file "$notes_file")
+              echo "Using curated release notes from ${notes_file}."
+            else
+              args+=(--generate-notes)
+              echo "No ${notes_file}; falling back to generated notes."
+            fi
+            # SemVer pre-release identifiers (anything containing '-') are
+            # published as GitHub pre-releases; plain vX.Y.Z is the stable
+            # release that GitHub marks as Latest.
+            if [[ "$is_prerelease" == "true" ]]; then
+              args+=(--prerelease)
+              echo "Publishing ${tag} as a pre-release."
+            else
+              echo "Publishing ${tag} as a stable release."
+            fi
+            gh "${args[@]}"
+          fi

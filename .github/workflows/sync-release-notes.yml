@@ -1,0 +1,50 @@
+name: Sync release notes
+
+# Keeps the GitHub Release body in step with docs/releases/<tag>.md.
+# - On `release: published`: fills in curated notes when the Release workflow
+#   ran with `--generate-notes` or a notes file changed after publishing.
+# - On pushes touching notes files: updates already-published releases whose
+#   notes file changed on main.
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - "docs/releases/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-release-notes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync release notes from docs/releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          found=0
+          for file in docs/releases/v*.md; do
+            found=1
+            tag="$(basename "$file" .md)"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Updating release notes for ${tag} from ${file}"
+              gh release edit "$tag" --notes-file "$file"
+            else
+              echo "No published release for ${tag} yet; skipping"
+            fi
+          done
+          if [[ "$found" -eq 0 ]]; then
+            echo "No release notes files found."
+          fi
