@@ -1,0 +1,84 @@
+name: Release
+
+# Publishing is driven by version tags on `main`, never by a branch:
+#   v1.2.3-beta.1 / v1.2.3-rc.1 -> GitHub pre-release
+#   v1.2.3                      -> stable GitHub release ("Latest")
+# See .agents/AGENTS.md for the full release policy.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang cmake \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libx11-dev libx11-xcb-dev \
+            libfontconfig1-dev libfreetype6-dev libssl-dev libasound2-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev \
+            mesa-vulkan-drivers libegl-mesa0 libgl1-mesa-dri
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check tag matches Cargo.toml
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [[ -z "$version" || "$tag" != "$version" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match Cargo.toml version '${version}'"
+            exit 1
+          fi
+          echo "Version ${version} matches tag ${GITHUB_REF_NAME}."
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          asset="tally-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
+          tar -czf "dist/${asset}" -C target/release tally
+          (cd dist && sha256sum "${asset}" > SHA256SUMS)
+          ls -l dist
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          args=(release create "$tag" dist/* --title "Tally ${tag}" --generate-notes)
+          # SemVer pre-release identifiers (anything containing '-') are
+          # published as GitHub pre-releases; plain vX.Y.Z is the stable
+          # release that GitHub marks as Latest.
+          if [[ "$tag" == *-* ]]; then
+            args+=(--prerelease)
+            echo "Publishing ${tag} as a pre-release."
+          else
+            echo "Publishing ${tag} as a stable release."
+          fi
+          gh "${args[@]}"
