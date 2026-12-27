@@ -14,6 +14,12 @@ on:
         description: "Existing v* tag to rebuild and re-upload release assets for"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Existing v* tag to build and publish/update"
+        required: true
+        type: string
 
 permissions:
   contents: write
