@@ -122,9 +122,12 @@ these rules exactly.
   the release: `tally-<tag>-linux-x86_64.AppImage`,
   `tally-<tag>-linux-x86_64.tar.gz`, and `SHA256SUMS`.
 - The release workflow uses `docs/releases/<tag>.md` as the GitHub Release
-  body when it exists (falling back to generated notes only if missing). A
-  later edit to the notes file on `main` is synced to the published release
-  by `.github/workflows/sync-release-notes.yml`.
+  body when it exists (falling back to generated notes only if missing).
+  `.github/workflows/sync-release-notes.yml` syncs edits to the notes file on
+  `main` to published releases and backfills a missing AppImage asset. Note
+  that releases created with the workflow's `GITHUB_TOKEN` do not trigger
+  `release` events for other workflows, so the push-to-main path is the
+  reliable sync trigger.
 
 ### Release assets
 

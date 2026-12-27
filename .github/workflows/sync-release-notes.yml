@@ -50,33 +50,51 @@ jobs:
           fi
 
   check-appimage:
-    name: Check published release for AppImage
+    name: Check published releases for AppImage
     runs-on: ubuntu-latest
     outputs:
       missing: ${{ steps.check.outputs.missing }}
       tag: ${{ steps.check.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Check release assets
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          if [[ -z "${TAG:-}" ]]; then
-            echo "No release event; skipping AppImage backfill check."
-            echo "missing=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name' || true)"
-          if grep -q '\.AppImage$' <<<"$assets"; then
-            echo "Release ${TAG} already has an AppImage."
-            echo "missing=false" >> "$GITHUB_OUTPUT"
+          tags=()
+          if [[ -n "${EVENT_TAG:-}" ]]; then
+            tags+=("${EVENT_TAG}")
           else
-            echo "Release ${TAG} has no AppImage; rebuilding release assets."
-            echo "missing=true" >> "$GITHUB_OUTPUT"
-            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            # Push/workflow_dispatch: audit every release that has a notes
+            # file, so an in-flight release from an older workflow (or a
+            # partially uploaded asset set) gets its AppImage backfilled.
+            shopt -s nullglob
+            for file in docs/releases/v*.md; do
+              tags+=("$(basename "$file" .md)")
+            done
           fi
+
+          for tag in "${tags[@]}"; do
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release ${tag} is not published yet; skipping."
+              continue
+            fi
+            assets="$(gh release view "$tag" --json assets --jq '.assets[].name' || true)"
+            if ! grep -q '\.AppImage$' <<<"$assets"; then
+              echo "Release ${tag} has no AppImage; scheduling backfill."
+              echo "missing=true" >> "$GITHUB_OUTPUT"
+              echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Release ${tag} already has an AppImage."
+          done
+
+          echo "No release needs an AppImage backfill."
+          echo "missing=false" >> "$GITHUB_OUTPUT"
 
   ensure-appimage:
     name: Backfill AppImage and assets
