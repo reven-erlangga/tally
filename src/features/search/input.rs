@@ -105,6 +105,8 @@ impl gpui::Render for TextInput {
         let before: String = self.content.chars().take(cursor).collect();
         let after: String = self.content.chars().skip(cursor).collect();
         let caret_color = self.accent;
+        let entity_id = cx.entity_id();
+        let focus_handle = self.focus_handle.clone();
 
         let mut row = div()
             .flex()
@@ -115,8 +117,26 @@ impl gpui::Render for TextInput {
             .text_size(px(self.font_size))
             .line_height(px(self.font_lh));
 
+        // Caret selalu digambar — termasuk saat isi masih kosong — supaya
+        // begitu field difokuskan/diklik, kursor ketik langsung terlihat di
+        // samping placeholder (dulu caret hilang total saat field kosong).
+        let caret = div()
+            .debug_selector(|| "text-input-caret".to_string())
+            .w(px(2.0))
+            .h(px(self.font_lh))
+            .flex_shrink_0()
+            .mx_0p5()
+            .bg(rgb(caret_color))
+            .with_animation(
+                ("text-input-caret", entity_id),
+                Animation::new(Duration::from_millis(900))
+                    .repeat()
+                    .with_easing(ease_in_out),
+                |el, delta| el.opacity(if delta < 0.5 { 1.0 } else { 0.15 }),
+            );
+
         if self.content.is_empty() {
-            row = row.child(
+            row = row.child(caret).child(
                 div()
                     .text_color(rgb(0x69738a))
                     .when(self.rtl, |this| this.text_right())
@@ -130,20 +150,7 @@ impl gpui::Render for TextInput {
                         .when(self.rtl, |this| this.text_right())
                         .child(before),
                 )
-                .child(
-                    div()
-                        .w(px(2.0))
-                        .h(px(self.font_lh))
-                        .mx_0p5()
-                        .bg(rgb(caret_color))
-                        .with_animation(
-                            "search-caret",
-                            Animation::new(Duration::from_millis(900))
-                                .repeat()
-                                .with_easing(ease_in_out),
-                            |el, delta| el.opacity(if delta < 0.5 { 1.0 } else { 0.15 }),
-                        ),
-                )
+                .child(caret)
                 .child(
                     div()
                         .text_color(rgb(self.text_color))
@@ -153,11 +160,19 @@ impl gpui::Render for TextInput {
         }
 
         div()
-            .id("search-input")
+            .id(("text-input", entity_id))
             .track_focus(&self.focus_handle)
             .flex()
             .flex_1()
             .min_w_0()
+            .cursor_text()
+            // Klik di mana pun pada teks memfokuskan field. Sebelumnya klik
+            // tidak memindahkan fokus, jadi tidak ada caret yang muncul.
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus_handle, cx);
+                cx.stop_propagation();
+                cx.notify(entity_id);
+            })
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 let ks = &event.keystroke;
                 match ks.key.as_str() {

@@ -5,18 +5,14 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{PathPromptOptions, div, img, prelude::*, px, rgb};
-use gpui_kit::component::{
-    IconName, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
-};
+use gpui_kit::component::{IconName, checkbox::Checkbox};
 
 use crate::app::TallyApp;
 use crate::features::vault::markdown::Block;
 use crate::app::state::View;
 use crate::app::settings::EditorMode;
 use crate::shared::theme::ThemePalette;
-use crate::shared::ui::pill;
+use crate::shared::ui::{Button, pill};
 
 impl TallyApp {
     pub fn render_editor(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -186,10 +182,9 @@ impl TallyApp {
 
         for (ix, (label, snippet)) in snippets.into_iter().enumerate() {
             bar = bar.child(
-                Button::new(("insert-block", ix))
+                Button::new(("insert-block", ix), &t, label)
                     .small()
                     .outline()
-                    .label(label)
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.state.append_block(note_id, snippet);
                     })),
@@ -197,12 +192,10 @@ impl TallyApp {
         }
 
         bar.child(
-            Button::new("insert-image")
+            Button::new("insert-image", &t, s.block_image)
                 .primary()
-                .outline()
                 .small()
                 .icon(IconName::Plus)
-                .label(s.block_image)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.upload_image(note_id, cx);
                 })),

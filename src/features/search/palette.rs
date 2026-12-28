@@ -16,7 +16,7 @@ use crate::app::TallyApp;
 use crate::app::state::ModalPhase;
 use crate::features::search::input::TextInputEvent;
 use crate::features::search::query::search_notes;
-use crate::shared::ui::{dot, pill};
+use crate::shared::ui::{TextField, dot, pill};
 
 impl TallyApp {
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -231,7 +231,7 @@ impl TallyApp {
                             .text_color(rgb(t.text_faint))
                             .child(s.search_title),
                     )
-                    .child(self.search_input.clone()),
+                    .child(TextField::new("search-field", &t, self.search_input.clone()).bare()),
             )
             .child(results)
             .child(

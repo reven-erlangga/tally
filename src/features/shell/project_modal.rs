@@ -7,15 +7,12 @@ use gpui::{
     Animation, AnimationExt as _, Context, Window, div, ease_in_out, prelude::*, px, rgb,
 };
 use gpui_icons::lucide;
-use gpui_kit::component::{
-    Sizable as _,
-    button::{Button, ButtonVariants as _},
-};
 
 use crate::app::TallyApp;
 use crate::app::state::{ModalPhase, View};
 use crate::features::search::input::TextInputEvent;
 use crate::shared::project_icons::{ICON_COUNT, icon_at};
+use crate::shared::ui::{Button, FieldLabel, FormField, TextField};
 
 impl TallyApp {
     pub fn open_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -241,14 +238,7 @@ impl TallyApp {
                 .border_1()
                 .border_color(rgb(t.border))
                 .shadow_lg()
-                .child(
-                    div()
-                        .text_size(px(t.font_micro))
-                        .line_height(px(t.font_micro_lh))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(t.text_faint))
-                        .child(s.icon_label),
-                )
+                .child(FieldLabel::new(&t, s.icon_label))
                 .child(icons);
             let card = if self.state.settings.reduce_motion {
                 panel_bg.into_any_element()
@@ -284,18 +274,8 @@ impl TallyApp {
             .when(t.rtl, |this| this.flex_row_reverse())
             .child(trigger)
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(rgb(t.bg))
-                    .border_1()
-                    .border_color(rgb(t.border))
-                    .child(self.project_input.clone()),
+                TextField::new("project-name-field", &t, self.project_input.clone())
+                    .debug_selector("project-name-field"),
             );
         if let Some(dropdown) = dropdown {
             input_row = input_row.child(dropdown);
@@ -371,21 +351,7 @@ impl TallyApp {
                             .child(s.new_project_desc),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(t.font_micro))
-                            .line_height(px(t.font_micro_lh))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.text_faint))
-                            .child(s.name_label),
-                    )
-                    .child(input_row),
-            );
+            .child(FormField::new(&t, s.name_label, input_row));
 
         if let Some(error) = &self.state.project_error {
             panel = panel.child(
@@ -398,21 +364,7 @@ impl TallyApp {
         }
 
         panel = panel
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(t.font_micro))
-                            .line_height(px(t.font_micro_lh))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.text_faint))
-                            .child(s.color_label),
-                    )
-                    .child(circles),
-            )
+            .child(FormField::new(&t, s.color_label, circles))
             .child(
                 div()
                     .flex()
@@ -421,19 +373,17 @@ impl TallyApp {
                     .when(t.rtl, |this| this.flex_row_reverse())
                     .child(div().flex_1())
                     .child(
-                        Button::new("project-cancel")
+                        Button::new("project-cancel", &t, s.cancel)
                             .outline()
                             .small()
-                            .label(s.cancel)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.close_project_modal(cx);
                             })),
                     )
                     .child(
-                        Button::new("project-create")
+                        Button::new("project-create", &t, s.create_project)
                             .primary()
                             .small()
-                            .label(s.create_project)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.submit_project(cx);
                             })),

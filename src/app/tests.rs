@@ -856,3 +856,51 @@ fn project_modal_blocks_scrolling_the_page_behind_it() {
         "selama modal terbuka, konten di belakangnya tidak boleh ikut bergerak"
     );
 }
+
+/// Klik pada field nama proyek harus memindahkan fokus ke input dan
+/// memunculkan caret, lalu ketikan langsung masuk ke field.
+#[gpui::test]
+fn project_name_field_focuses_on_click_and_shows_a_caret(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton};
+
+    let (view, cx) = setup(cx);
+    view.update_in(cx, |this, window, cx| this.open_project_modal(window, cx));
+    cx.run_until_parked();
+
+    // Pindahkan fokus ke root dulu supaya klik field benar-benar diuji.
+    view.update_in(cx, |this, window, cx| {
+        let root = this.focus_handle.clone();
+        window.focus(&root, cx);
+    });
+    let focused = view.update_in(cx, |this, window, cx| {
+        this.project_input.read(cx).focus_handle.is_focused(window)
+    });
+    assert!(!focused, "field tidak boleh fokus sebelum diklik");
+
+    let field = cx
+        .debug_bounds("project-name-field")
+        .expect("field nama proyek harus dirender");
+    // Klik di padding kiri field, bukan di teks — seluruh kotak input harus
+    // memfokuskan field, bukan hanya bagian teksnya.
+    let at = gpui::point(field.origin.x + gpui::px(4.0), field.center().y);
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+
+    let focused = view.update_in(cx, |this, window, cx| {
+        this.project_input.read(cx).focus_handle.is_focused(window)
+    });
+    assert!(focused, "klik field harus memfokuskan input");
+    assert!(
+        cx.debug_bounds("text-input-caret").is_some(),
+        "caret harus terlihat setelah field difokuskan"
+    );
+
+    cx.simulate_keystrokes("h e l l o");
+    let input = view.read_with(cx, |this, _| this.project_input.clone());
+    assert_eq!(
+        input.read_with(cx, |input, _| input.content().to_string()),
+        "hello",
+        "ketikan harus masuk ke field yang baru diklik"
+    );
+}

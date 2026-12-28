@@ -1,5 +1,20 @@
-//! Helper elemen kecil yang dipakai lintas fitur.
-//! Tipografi label mengikuti skala di `theme` (micro uppercase semibold).
+//! Sistem UI bersama, disusun dengan pendekatan atomic design:
+//!
+//! - [`atoms`] — unit terkecil yang tidak bisa dibagi lagi: tombol, field
+//!   teks, dan label field.
+//! - [`molecules`] — gabungan beberapa atom: label + kontrol ([`FormField`]).
+//!
+//! Fitur tidak boleh menyalin gaya tombol/input sendiri; pakai atom di sini
+//! supaya jarak, warna, fokus, dan kursor tetap konsisten di seluruh app.
+//!
+//! [`dot`] dan [`pill`] tetap di sini karena keduanya primitif visual kecil
+//! yang dipakai lintas fitur.
+
+pub mod atoms;
+pub mod molecules;
+
+pub use atoms::{Button, FieldLabel, TextField};
+pub use molecules::FormField;
 
 use gpui::{Hsla, div, prelude::*, px};
 
