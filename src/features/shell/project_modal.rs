@@ -21,6 +21,8 @@ impl TallyApp {
     pub fn open_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.project_phase = ModalPhase::Open;
         self.state.project_generation += 1;
+        self.state.project_icon_panel = ModalPhase::Closed;
+        self.state.project_icon_generation += 1;
         self.state.project_error = None;
         self.project_input.update(cx, |input, _| input.clear());
         let handle = self.project_input.read(cx).focus_handle.clone();
@@ -34,6 +36,9 @@ impl TallyApp {
         }
         self.state.project_phase = ModalPhase::Closing;
         self.state.project_generation += 1;
+        // Panel ikon ikut mengunci diri; pembukaan berikutnya mulai bersih.
+        self.state.project_icon_panel = ModalPhase::Closed;
+        self.state.project_icon_generation += 1;
         let generation = self.state.project_generation;
         let input = self.project_input.clone();
         let waited = cx.background_spawn(async move {
@@ -89,6 +94,43 @@ impl TallyApp {
         }
     }
 
+    /// Buka/tutup panel pemilih ikon (dropdown di dalam modal).
+    pub fn toggle_icon_panel(&mut self, cx: &mut Context<Self>) {
+        if self.state.project_icon_panel == ModalPhase::Open {
+            self.close_icon_panel(cx);
+            return;
+        }
+        self.state.project_icon_panel = ModalPhase::Open;
+        self.state.project_icon_generation += 1;
+        cx.notify();
+    }
+
+    /// Tutup panel dengan animasi keluar; state akhir `Closed` hanya
+    /// dipasang bila tidak ada buka/tutup lebih baru (guard generasi).
+    pub fn close_icon_panel(&mut self, cx: &mut Context<Self>) {
+        if self.state.project_icon_panel != ModalPhase::Open {
+            return;
+        }
+        self.state.project_icon_panel = ModalPhase::Closing;
+        self.state.project_icon_generation += 1;
+        let generation = self.state.project_icon_generation;
+        let waited = cx.background_spawn(async move {
+            std::thread::sleep(Duration::from_millis(140));
+        });
+        cx.spawn(async move |weak, cx| {
+            waited.await;
+            weak.update(cx, |this, cx| {
+                if this.state.project_icon_generation == generation {
+                    this.state.project_icon_panel = ModalPhase::Closed;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub fn render_project_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
         let s = self.state.strings();
@@ -137,12 +179,126 @@ impl TallyApp {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.state.project_icon_selected = ix;
                         this.state.project_error = None;
-                        cx.notify();
+                        this.close_icon_panel(cx);
                     }))
                     .child(
                         lucide(icon_at(ix)).size(px(20.0)).text_color(tint),
                     ),
             );
+        }
+
+        // Pemicu pemilih ikon: ikon terpilih, duduk di dalam baris input.
+        let trigger_open = self.state.project_icon_panel != ModalPhase::Closed;
+        let trigger_tint: gpui::Hsla = rgb(t.accent).into();
+        let trigger = div()
+            .id("project-icon-trigger")
+            .debug_selector(|| "project-icon-trigger".to_string())
+            .w(px(40.0))
+            .h(px(40.0))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_lg()
+            .border_1()
+            .border_color(if trigger_open {
+                rgb(t.accent)
+            } else {
+                rgb(t.border)
+            })
+            .bg(if trigger_open {
+                rgb(t.accent).opacity(0.16)
+            } else {
+                rgb(t.bg)
+            })
+            .cursor_pointer()
+            .hover(|style| style.border_color(rgb(t.accent)))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_icon_panel(cx)))
+            .child(
+                lucide(icon_at(self.state.project_icon_selected))
+                    .size(px(20.0))
+                    .text_color(trigger_tint),
+            );
+
+        // Dropdown ikon: absolute di bawah baris input, dirender deferred
+        // supaya menumpuk di atas baris warna & tombol (urutan paint GPUI).
+        let dropdown = if self.state.project_icon_panel == ModalPhase::Closed {
+            None
+        } else {
+            let panel_bg = div()
+                .id("project-icon-panel")
+                .debug_selector(|| "project-icon-panel".to_string())
+                .absolute()
+                .top(px(52.0))
+                .left_0()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w(px(grid_width + 16.0))
+                .p_2()
+                .rounded_lg()
+                .bg(rgb(t.panel_bg))
+                .border_1()
+                .border_color(rgb(t.border))
+                .shadow_lg()
+                .child(
+                    div()
+                        .text_size(px(t.font_micro))
+                        .line_height(px(t.font_micro_lh))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_faint))
+                        .child(s.icon_label),
+                )
+                .child(icons);
+            let card = if self.state.settings.reduce_motion {
+                panel_bg.into_any_element()
+            } else {
+                let generation = self.state.project_icon_generation as usize;
+                match self.state.project_icon_panel {
+                    ModalPhase::Closing => panel_bg
+                        .with_animation(
+                            ("project-icon-panel-out", generation),
+                            Animation::new(Duration::from_millis(120)).with_easing(ease_in_out),
+                            |el, delta| el.opacity(1.0 - delta).mt(px(delta * -6.0)),
+                        )
+                        .into_any_element(),
+                    _ => panel_bg
+                        .with_animation(
+                            ("project-icon-panel-in", generation),
+                            Animation::new(Duration::from_millis(150)).with_easing(ease_in_out),
+                            |el, delta| el.opacity(delta).mt(px((1.0 - delta) * -6.0)),
+                        )
+                        .into_any_element(),
+                }
+            };
+            Some(gpui::deferred(card))
+        };
+
+        // Baris input nama: pemicu ikon + field teks, dengan dropdown
+        // menempel di bawahnya (posisi absolute, tidak menggeser layout).
+        let mut input_row = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(t.rtl, |this| this.flex_row_reverse())
+            .child(trigger)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(rgb(t.bg))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .child(self.project_input.clone()),
+            );
+        if let Some(dropdown) = dropdown {
+            input_row = input_row.child(dropdown);
         }
 
         let mut circles = div()
@@ -228,33 +384,7 @@ impl TallyApp {
                             .text_color(rgb(t.text_faint))
                             .child(s.name_label),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .px_3()
-                            .py_2()
-                            .rounded_lg()
-                            .bg(rgb(t.bg))
-                            .border_1()
-                            .border_color(rgb(t.border))
-                            .child(self.project_input.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(t.font_micro))
-                            .line_height(px(t.font_micro_lh))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.text_faint))
-                            .child(s.icon_label),
-                    )
-                    .child(icons),
+                    .child(input_row),
             );
 
         if let Some(error) = &self.state.project_error {

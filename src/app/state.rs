@@ -93,6 +93,10 @@ pub struct AppState {
     pub project_color_selected: usize,
     /// Indeks ikon terpilih di pemilih ikon modal "New project".
     pub project_icon_selected: usize,
+    /// Siklus hidup panel pemilih ikon (dropdown di dalam modal).
+    pub project_icon_panel: ModalPhase,
+    /// Kunci animasi buka/tutup panel ikon.
+    pub project_icon_generation: u64,
     pub project_error: Option<String>,
     next_id: u64,
 }
@@ -135,6 +139,8 @@ impl AppState {
             project_generation: 0,
             project_color_selected: 0,
             project_icon_selected: project_icons::DEFAULT_ICON_INDEX,
+            project_icon_panel: ModalPhase::Closed,
+            project_icon_generation: 0,
             project_error: None,
             next_id,
         }
@@ -205,6 +211,12 @@ impl AppState {
     /// Katalog string UI untuk bahasa aktif.
     pub fn strings(&self) -> &'static crate::shared::i18n::Strings {
         crate::shared::i18n::resolve(self.settings.language)
+    }
+
+    /// True selama ada overlay modal di layar (project atau pencarian).
+    /// Dipakai views untuk mematikan scroll konten di belakang modal.
+    pub fn modal_open(&self) -> bool {
+        self.project_phase != ModalPhase::Closed || self.search_phase != ModalPhase::Closed
     }
 
     /// Palet tema efektif dari settings aktif (termasuk arah teks).
