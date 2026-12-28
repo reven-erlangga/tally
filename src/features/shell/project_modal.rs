@@ -6,6 +6,7 @@ use std::time::Duration;
 use gpui::{
     Animation, AnimationExt as _, Context, Window, div, ease_in_out, prelude::*, px, rgb,
 };
+use gpui_icons::lucide;
 use gpui_kit::component::{
     Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -14,6 +15,7 @@ use gpui_kit::component::{
 use crate::app::TallyApp;
 use crate::app::state::{ModalPhase, View};
 use crate::features::search::input::TextInputEvent;
+use crate::shared::project_icons::{ICON_COUNT, icon_at};
 
 impl TallyApp {
     pub fn open_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -62,7 +64,11 @@ impl TallyApp {
         }
         if self
             .state
-            .create_project(&name, self.state.project_color_selected)
+            .create_project(
+                &name,
+                self.state.project_color_selected,
+                self.state.project_icon_selected,
+            )
         {
             self.state.project_error = None;
             self.close_project_modal(cx);
@@ -86,6 +92,58 @@ impl TallyApp {
     pub fn render_project_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
         let s = self.state.strings();
+
+        // Grid ikon: 8 kolom × 6 baris, urutan mengikuti katalog shared.
+        // Lebar grid dipatok ke 8 sel (bukan `flex_1`) supaya jumlah kolom
+        // tidak bergeser saat ukuran font/panel berubah.
+        const ICON_COLUMNS: f32 = 8.0;
+        const ICON_CELL: f32 = 44.0;
+        const ICON_GAP: f32 = 6.0;
+        let grid_width = ICON_COLUMNS * ICON_CELL + (ICON_COLUMNS - 1.0) * ICON_GAP;
+
+        let mut icons = div()
+            .flex()
+            .flex_wrap()
+            .gap_1p5()
+            .w(px(grid_width))
+            .when(t.rtl, |this| this.flex_row_reverse());
+        for ix in 0..ICON_COUNT {
+            let selected = self.state.project_icon_selected == ix;
+            let tint: gpui::Hsla = if selected {
+                rgb(t.accent).into()
+            } else {
+                rgb(t.text_muted).into()
+            };
+            icons = icons.child(
+                div()
+                    .id(("project-icon", ix))
+                    .debug_selector(move || format!("project-icon-{ix}"))
+                    .w(px(ICON_CELL))
+                    .h(px(ICON_CELL))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(if selected { rgb(t.accent) } else { rgb(t.border) })
+                    .bg(if selected {
+                        rgb(t.accent).opacity(0.16)
+                    } else {
+                        rgb(t.bg)
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.border_color(rgb(t.accent)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.project_icon_selected = ix;
+                        this.state.project_error = None;
+                        cx.notify();
+                    }))
+                    .child(
+                        lucide(icon_at(ix)).size(px(20.0)).text_color(tint),
+                    ),
+            );
+        }
 
         let mut circles = div()
             .flex()
@@ -182,6 +240,21 @@ impl TallyApp {
                             .border_color(rgb(t.border))
                             .child(self.project_input.clone()),
                     ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(t.font_micro))
+                            .line_height(px(t.font_micro_lh))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.text_faint))
+                            .child(s.icon_label),
+                    )
+                    .child(icons),
             );
 
         if let Some(error) = &self.state.project_error {
@@ -252,6 +325,9 @@ impl TallyApp {
             .child(panel);
 
         let generation = self.state.project_generation as usize;
+        if self.state.settings.reduce_motion {
+            return overlay.into_any_element();
+        }
         match self.state.project_phase {
             ModalPhase::Closing => overlay
                 .with_animation(

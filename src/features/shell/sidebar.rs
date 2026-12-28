@@ -60,12 +60,17 @@ impl TallyApp {
         ));
         // --- Projects: folder per project, label section punya tombol +
         let mut projects = div().flex().flex_col().gap_1().px_2();
-        for (ix, (name, count, _color_ix)) in self.state.projects().into_iter().enumerate() {
+        for (ix, (name, count, color_ix)) in self.state.projects().into_iter().enumerate() {
             let active = self.state.project_filter.as_deref() == Some(name.as_str());
             let click_name = name.clone();
+            let project_icon = icon(
+                self.state.project_icon(&name),
+                t.project_color_by_index(color_ix),
+                t.font_body * 1.3,
+            );
             projects = projects.child(self.sidebar_row(
                 ("project", ix),
-                icon(LucideIcon::Folder, if active { rgb(t.text).into() } else { rgb(t.text_muted).into() }, t.font_body * 1.3),
+                project_icon,
                 name,
                 Some(count),
                 active,

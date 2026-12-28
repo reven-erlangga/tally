@@ -43,6 +43,8 @@ pub struct Project {
     pub name: String,
     /// Indeks ke palet warna project (0–5, lihat `theme::ThemePalette`).
     pub color_index: usize,
+    /// Indeks ke katalog ikon project (`shared::project_icons::PROJECT_ICONS`).
+    pub icon_index: usize,
 }
 
 #[derive(Clone, Debug)]

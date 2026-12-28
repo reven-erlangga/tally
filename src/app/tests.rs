@@ -98,6 +98,73 @@ fn project_modal_creates_project_and_lands_on_its_kanban(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn project_modal_icon_picker_selects_and_saves_the_chosen_icon(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton};
+    use crate::shared::project_icons;
+
+    let (view, cx) = setup(cx);
+    view.update_in(cx, |this, window, cx| this.open_project_modal(window, cx));
+    cx.run_until_parked();
+
+    // Default: Folder (indeks 0) — sama dengan proyek lama tanpa pilihan.
+    assert_eq!(
+        view.read_with(cx, |this, _| this.state.project_icon_selected),
+        project_icons::DEFAULT_ICON_INDEX
+    );
+
+    // Grid ikon benar-benar dirender dan bisa diklik.
+    let cell = cx.debug_bounds("project-icon-5").expect("sel ikon ke-5");
+    cx.simulate_mouse_down(cell.center(), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(cell.center(), MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |this, _| this.state.project_icon_selected),
+        5,
+        "klik sel harus memilih ikon itu"
+    );
+
+    // Seluruh katalog (48 ikon) tersusun di grid: 8 kolom × 6 baris.
+    let first = cx.debug_bounds("project-icon-0").expect("sel pertama");
+    let same_row = cx.debug_bounds("project-icon-7").expect("sel ke-7");
+    let next_row = cx.debug_bounds("project-icon-8").expect("sel ke-8");
+    let last = cx.debug_bounds("project-icon-47").expect("sel ke-47");
+    assert!(
+        same_row.origin.y == first.origin.y && same_row.origin.x > first.origin.x,
+        "8 ikon pertama harus satu baris"
+    );
+    assert!(
+        next_row.origin.y > first.origin.y && next_row.origin.x == first.origin.x,
+        "ikon ke-8 harus turun ke baris berikutnya"
+    );
+    assert!(
+        last.origin.y > next_row.origin.y,
+        "48 ikon harus mengisi 6 baris, bukan terpotong"
+    );
+    let input = view.read_with(cx, |this, _| this.project_input.clone());
+    input.update(cx, |input, _| input.set_content("icon-test"));
+    input.update(cx, |_, cx| cx.emit(TextInputEvent::Submit));
+
+    let (icon, saved, summary) = view.read_with(cx, |this, _| {
+        (
+            this.state.project_icon("icon-test"),
+            this.state.project_icon_index("icon-test"),
+            this.state
+                .project_summaries()
+                .iter()
+                .find(|p| p.name == "icon-test")
+                .map(|p| p.icon_index),
+        )
+    });
+    assert_eq!(saved, 5, "ikon pilihan tersimpan di proyek");
+    assert_eq!(icon, project_icons::icon_at(5));
+    assert_eq!(summary, Some(5), "kartu dashboard memakai ikon itu");
+    assert!(view.read_with(cx, |this, _| this.state
+        .projects_list
+        .iter()
+        .any(|p| p.name == "icon-test" && p.icon_index == 5)));
+}
+
+#[gpui::test]
 fn new_note_stays_on_kanban_and_selects_the_card(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
 

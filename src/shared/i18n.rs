@@ -137,6 +137,7 @@ pub struct Strings {
     pub name_label: &'static str,
     pub project_name_placeholder: &'static str,
     pub color_label: &'static str,
+    pub icon_label: &'static str,
     pub cancel: &'static str,
     pub create_project: &'static str,
     pub project_name_empty_error: &'static str,
@@ -284,6 +285,7 @@ const EN: Strings = Strings {
     name_label: "NAME",
     project_name_placeholder: "e.g. website",
     color_label: "COLOR",
+    icon_label: "ICON",
     cancel: "Cancel",
     create_project: "Create project",
     project_name_empty_error: "Enter a project name.",
@@ -404,6 +406,7 @@ const ID: Strings = Strings {
     name_label: "NAMA",
     project_name_placeholder: "mis. website",
     color_label: "WARNA",
+    icon_label: "IKON",
     cancel: "Batal",
     create_project: "Buat proyek",
     project_name_empty_error: "Masukkan nama proyek.",
@@ -524,6 +527,7 @@ const MS: Strings = Strings {
     name_label: "NAMA",
     project_name_placeholder: "cth. website",
     color_label: "WARNA",
+    icon_label: "IKON",
     cancel: "Batal",
     create_project: "Cipta projek",
     project_name_empty_error: "Masukkan nama projek.",
@@ -644,6 +648,7 @@ const AR: Strings = Strings {
     name_label: "الاسم",
     project_name_placeholder: "مثال: موقع",
     color_label: "اللون",
+    icon_label: "الأيقونة",
     cancel: "إلغاء",
     create_project: "إنشاء المشروع",
     project_name_empty_error: "أدخل اسم المشروع.",
@@ -725,6 +730,7 @@ mod tests {
             assert!(!s.settings.is_empty());
             assert!(!s.search_placeholder.is_empty());
             assert!(!s.theme_desc.is_empty());
+            assert!(!s.icon_label.is_empty(), "{lang:?}");
             assert!(!s.language_desc.is_empty());
             assert!(s.dashboard_subtitle_grouped.contains("{n}"), "{lang:?}");
             assert!(s.dashboard_subtitle_grouped.contains("{pct}"), "{lang:?}");
