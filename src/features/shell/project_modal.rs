@@ -12,7 +12,7 @@ use crate::app::TallyApp;
 use crate::app::state::{ModalPhase, View};
 use crate::features::search::input::TextInputEvent;
 use crate::shared::project_icons::{ICON_COUNT, icon_at};
-use crate::shared::ui::{Button, FieldLabel, FormField, TextField};
+use crate::shared::ui::{Button, FieldLabel, FormField, ModalBackdrop, TextField};
 
 impl TallyApp {
     pub fn open_project_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -390,39 +390,14 @@ impl TallyApp {
                     ),
             );
 
-        let overlay = div()
-            .id("project-backdrop")
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .bg(rgb(0x000000).opacity(0.45))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_click(cx.listener(|this, _, _, cx| this.close_project_modal(cx)))
-            .child(panel);
-
-        let generation = self.state.project_generation as usize;
-        if self.state.settings.reduce_motion {
-            return overlay.into_any_element();
-        }
-        match self.state.project_phase {
-            ModalPhase::Closing => overlay
-                .with_animation(
-                    ("project-modal-out", generation),
-                    Animation::new(Duration::from_millis(150)).with_easing(ease_in_out),
-                    |el, delta| el.opacity(1.0 - delta).mt(px(delta * -8.0)),
-                )
-                .into_any_element(),
-            _ => overlay
-                .with_animation(
-                    ("project-modal-in", generation),
-                    Animation::new(Duration::from_millis(200)).with_easing(ease_in_out),
-                    |el, delta| el.opacity(delta).mt(px((1.0 - delta) * -12.0)),
-                )
-                .into_any_element(),
-        }
+        ModalBackdrop::new(
+            "project-modal",
+            self.state.project_phase == ModalPhase::Closing,
+            self.state.project_generation,
+            self.state.settings.reduce_motion,
+        )
+        .id("project-backdrop")
+        .on_dismiss(cx.listener(|this, _, _, cx| this.close_project_modal(cx)))
+        .child(panel)
     }
 }

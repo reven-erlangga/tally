@@ -1,15 +1,10 @@
-//! Molekul: gabungan beberapa atom menjadi satu unit bermakna.
-//!
-//! [`FormField`] menyatukan [`FieldLabel`] dan kontrol apa pun (field teks,
-//! baris warna, grid ikon) dengan jarak yang sama di seluruh app, sehingga
-//! form tidak lagi menyusun label + kontrol secara manual di setiap fitur.
+//! Satu baris form: label di atas, kontrol di bawah.
 
 use gpui::{AnyElement, App, SharedString, Window, div, prelude::*};
 
 use crate::shared::theme::ThemePalette;
 use crate::shared::ui::atoms::FieldLabel;
 
-/// Satu baris form: label di atas, kontrol di bawah.
 #[derive(IntoElement)]
 pub struct FormField {
     palette: ThemePalette,
