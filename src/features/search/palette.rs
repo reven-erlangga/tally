@@ -8,15 +8,13 @@
 
 use std::time::Duration;
 
-use gpui::{
-    Animation, AnimationExt as _, Context, Window, div, ease_in_out, prelude::*, px, rgb,
-};
+use gpui::{Context, Window, div, prelude::*, px, rgb};
 
 use crate::app::TallyApp;
 use crate::app::state::ModalPhase;
 use crate::features::search::input::TextInputEvent;
 use crate::features::search::query::search_notes;
-use crate::shared::ui::{dot, pill};
+use crate::shared::ui::{ModalBackdrop, TextField, dot, pill};
 
 impl TallyApp {
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -231,7 +229,7 @@ impl TallyApp {
                             .text_color(rgb(t.text_faint))
                             .child(s.search_title),
                     )
-                    .child(self.search_input.clone()),
+                    .child(TextField::new("search-field", &t, self.search_input.clone()).bare()),
             )
             .child(results)
             .child(
@@ -246,37 +244,15 @@ impl TallyApp {
                     .child(s.search_hints),
             );
 
-        let overlay = div()
-            .id("search-backdrop")
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .bg(rgb(0x000000).opacity(0.45))
-            .flex()
-            .justify_center()
-            .items_start()
-            .pt(px(72.0))
-            .on_click(cx.listener(|this, _, _, cx| this.close_search(cx)))
-            .child(panel);
-
-        let generation = self.state.search_generation as usize;
-        match self.state.search_phase {
-            ModalPhase::Closing => overlay
-                .with_animation(
-                    ("search-modal-out", generation),
-                    Animation::new(Duration::from_millis(150)).with_easing(ease_in_out),
-                    |el, delta| el.opacity(1.0 - delta).mt(px(delta * -8.0)),
-                )
-                .into_any_element(),
-            _ => overlay
-                .with_animation(
-                    ("search-modal-in", generation),
-                    Animation::new(Duration::from_millis(200)).with_easing(ease_in_out),
-                    |el, delta| el.opacity(delta).mt(px((1.0 - delta) * -12.0)),
-                )
-                .into_any_element(),
-        }
+        ModalBackdrop::new(
+            "search-modal",
+            self.state.search_phase == ModalPhase::Closing,
+            self.state.search_generation,
+            self.state.settings.reduce_motion,
+        )
+        .id("search-backdrop")
+        .align_top(72.0)
+        .on_dismiss(cx.listener(|this, _, _, cx| this.close_search(cx)))
+        .child(panel)
     }
 }

@@ -102,7 +102,8 @@ impl TallyApp {
             .pb_4()
             .flex_1()
             .min_h_0()
-            .overflow_x_scroll();
+            .overflow_x_scroll()
+            .when(self.state.modal_open(), |this| this.overflow_hidden());
 
         for (ix, status) in Status::ALL.into_iter().enumerate() {
             columns = columns.child(self.render_column(status, ix, &grouped_columns[ix], cx));
@@ -160,6 +161,7 @@ impl TallyApp {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .when(self.state.modal_open(), |this| this.overflow_hidden())
             .px_2()
             .pb_2();
 

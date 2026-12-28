@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use crate::app::settings::Settings;
 use crate::features::vault::activity::{Activity, ActivityKind};
 use crate::features::vault::note::{Note, Project, Status};
+use crate::shared::project_icons;
 use crate::shared::theme::ThemePalette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub struct ProjectSummary {
     pub total: usize,
     pub done: usize,
     pub color_index: usize,
+    pub icon_index: usize,
 }
 
 impl ProjectSummary {
@@ -89,6 +91,12 @@ pub struct AppState {
     pub project_phase: ModalPhase,
     pub project_generation: u64,
     pub project_color_selected: usize,
+    /// Indeks ikon terpilih di pemilih ikon modal "New project".
+    pub project_icon_selected: usize,
+    /// Siklus hidup panel pemilih ikon (dropdown di dalam modal).
+    pub project_icon_panel: ModalPhase,
+    /// Kunci animasi buka/tutup panel ikon.
+    pub project_icon_generation: u64,
     pub project_error: Option<String>,
     next_id: u64,
 }
@@ -103,6 +111,7 @@ impl AppState {
                 projects_list.push(Project {
                     color_index: ThemePalette::project_color_index_for_name(&note.project),
                     name: note.project.clone(),
+                    icon_index: project_icons::DEFAULT_ICON_INDEX,
                 });
             }
         }
@@ -129,6 +138,9 @@ impl AppState {
             project_phase: ModalPhase::Closed,
             project_generation: 0,
             project_color_selected: 0,
+            project_icon_selected: project_icons::DEFAULT_ICON_INDEX,
+            project_icon_panel: ModalPhase::Closed,
+            project_icon_generation: 0,
             project_error: None,
             next_id,
         }
@@ -143,9 +155,25 @@ impl AppState {
             .unwrap_or_else(|| ThemePalette::project_color_index_for_name(name))
     }
 
+    /// Indeks ikon project: pilihan user bila terdaftar, `Folder` bila belum
+    /// (proyek yang diturunkan dari notes lama).
+    pub fn project_icon_index(&self, name: &str) -> usize {
+        self.projects_list
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| project_icons::clamp_index(p.icon_index))
+            .unwrap_or(project_icons::DEFAULT_ICON_INDEX)
+    }
+
+    /// Ikon siap-render untuk sebuah project.
+    pub fn project_icon(&self, name: &str) -> gpui_icons::LucideIcon {
+        project_icons::icon_at(self.project_icon_index(name))
+    }
+
     /// Daftarkan project baru (boleh kosong, tanpa kartu). Nama kosong atau
-    /// duplikat (tidak case-sensitive) ditolak.
-    pub fn create_project(&mut self, name: &str, color_index: usize) -> bool {
+    /// duplikat (tidak case-sensitive) ditolak. Warna dan ikon diambil dari
+    /// pilihan user di modal; indeks di luar rentang dinormalisasi.
+    pub fn create_project(&mut self, name: &str, color_index: usize, icon_index: usize) -> bool {
         let name = name.trim();
         if name.is_empty() {
             return false;
@@ -159,6 +187,7 @@ impl AppState {
         self.projects_list.push(Project {
             name: name.clone(),
             color_index: color_index % 6,
+            icon_index: project_icons::clamp_index(icon_index),
         });
         self.push_activity(Activity {
             kind: ActivityKind::ProjectCreated,
@@ -182,6 +211,12 @@ impl AppState {
     /// Katalog string UI untuk bahasa aktif.
     pub fn strings(&self) -> &'static crate::shared::i18n::Strings {
         crate::shared::i18n::resolve(self.settings.language)
+    }
+
+    /// True selama ada overlay modal di layar (project atau pencarian).
+    /// Dipakai views untuk mematikan scroll konten di belakang modal.
+    pub fn modal_open(&self) -> bool {
+        self.project_phase != ModalPhase::Closed || self.search_phase != ModalPhase::Closed
     }
 
     /// Palet tema efektif dari settings aktif (termasuk arah teks).
@@ -274,11 +309,13 @@ impl AppState {
                     .iter()
                     .filter(|n| n.project == name && n.status == Status::Done)
                     .count();
+                let icon_index = self.project_icon_index(&name);
                 ProjectSummary {
                     name,
                     total,
                     done,
                     color_index,
+                    icon_index,
                 }
             })
             .collect()
@@ -532,7 +569,7 @@ mod tests {
     #[test]
     fn create_project_registers_empty_project_and_filters_to_it() {
         let mut state = test_state();
-        assert!(state.create_project("  web-app  ", 3));
+        assert!(state.create_project("  web-app  ", 3, 5));
         assert_eq!(state.project_filter.as_deref(), Some("web-app"));
         assert_eq!(state.project_color_index("web-app"), 3);
         let projects = state.projects();
@@ -540,18 +577,56 @@ mod tests {
     }
 
     #[test]
+    fn create_project_keeps_the_chosen_icon() {
+        let mut state = test_state();
+        assert!(state.create_project("website", 1, 2));
+        assert_eq!(state.project_icon_index("website"), 2);
+        assert_eq!(
+            state.project_icon("website"),
+            crate::shared::project_icons::icon_at(2)
+        );
+        // Kartu dashboard memakai ikon yang sama.
+        let summary = state.project_summaries();
+        assert_eq!(summary.len(), 1);
+        assert_eq!(summary[0].icon_index, 2);
+    }
+
+    #[test]
+    fn project_icon_defaults_to_folder_for_unknown_or_legacy_names() {
+        let mut state = test_state();
+        state.add_note(Status::Todo); // project "inbox" dari notes, tanpa entri eksplisit
+        assert_eq!(
+            state.project_icon_index("inbox"),
+            crate::shared::project_icons::DEFAULT_ICON_INDEX
+        );
+        assert_eq!(
+            state.project_icon("tidak-ada"),
+            gpui_icons::LucideIcon::Folder
+        );
+    }
+
+    #[test]
+    fn create_project_normalises_out_of_range_colour_and_icon() {
+        let mut state = test_state();
+        let count = crate::shared::project_icons::ICON_COUNT;
+        assert!(state.create_project("overflow", 7, count + 2));
+        assert_eq!(state.project_color_index("overflow"), 1);
+        assert_eq!(state.project_icon_index("overflow"), 2);
+    }
+
+    #[test]
     fn create_project_rejects_empty_and_duplicate_names() {
         let mut state = test_state();
-        assert!(!state.create_project("   ", 0));
-        assert!(state.create_project("tally", 1));
-        assert!(!state.create_project("TALLY", 2));
+        assert!(!state.create_project("   ", 0, 0));
+        assert!(state.create_project("tally", 1, 0));
+        assert!(!state.create_project("TALLY", 2, 0));
         assert_eq!(state.projects_list.len(), 1);
     }
 
     #[test]
     fn add_note_stays_on_board_and_selects_the_new_card() {
         let mut state = test_state();
-        assert!(state.create_project("web-app", 0));
+        assert!(state.create_project("web-app", 0, 0));
         state.add_note(Status::Backlog);
         assert_eq!(state.view, View::Dashboard);
         let note = state.selected().expect("new note selected");
@@ -596,9 +671,9 @@ mod tests {
     #[test]
     fn filters_limit_visible_count() {
         let mut state = test_state();
-        state.create_project("alpha", 0);
+        state.create_project("alpha", 0, 0);
         state.add_note(Status::Todo);
-        state.create_project("beta", 1);
+        state.create_project("beta", 1, 1);
         state.add_note(Status::Todo);
         state.project_filter = None; // create_project men-filter ke project baru
         assert_eq!(state.visible_count(), 2);

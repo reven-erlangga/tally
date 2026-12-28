@@ -98,6 +98,100 @@ fn project_modal_creates_project_and_lands_on_its_kanban(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn project_modal_icon_picker_selects_and_saves_the_chosen_icon(cx: &mut TestAppContext) {
+    use crate::shared::project_icons;
+    use gpui::{Modifiers, MouseButton};
+
+    let (view, cx) = setup(cx);
+    view.update_in(cx, |this, window, cx| this.open_project_modal(window, cx));
+    cx.run_until_parked();
+
+    // Default: Folder (indeks 0) — sama dengan proyek lama tanpa pilihan.
+    assert_eq!(
+        view.read_with(cx, |this, _| this.state.project_icon_selected),
+        project_icons::DEFAULT_ICON_INDEX
+    );
+
+    // Panel ikon tertutup saat modal dibuka: grid hanya muncul setelah
+    // tombol ikon di dalam input diklik.
+    assert!(
+        cx.debug_bounds("project-icon-panel").is_none(),
+        "panel ikon harus tertutup saat modal baru dibuka"
+    );
+    let trigger = cx
+        .debug_bounds("project-icon-trigger")
+        .expect("tombol ikon di dalam input nama");
+    cx.simulate_mouse_down(trigger.center(), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(trigger.center(), MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |this, _| this.state.project_icon_panel),
+        ModalPhase::Open,
+        "klik tombol ikon membuka panel"
+    );
+    assert!(
+        cx.debug_bounds("project-icon-panel").is_some(),
+        "panel ikon harus terlihat setelah diklik"
+    );
+
+    // Seluruh katalog (48 ikon) tersusun di grid: 8 kolom × 6 baris.
+    let first = cx.debug_bounds("project-icon-0").expect("sel pertama");
+    let same_row = cx.debug_bounds("project-icon-7").expect("sel ke-7");
+    let next_row = cx.debug_bounds("project-icon-8").expect("sel ke-8");
+    let last = cx.debug_bounds("project-icon-47").expect("sel ke-47");
+    assert!(
+        same_row.origin.y == first.origin.y && same_row.origin.x > first.origin.x,
+        "8 ikon pertama harus satu baris"
+    );
+    assert!(
+        next_row.origin.y > first.origin.y && next_row.origin.x == first.origin.x,
+        "ikon ke-8 harus turun ke baris berikutnya"
+    );
+    assert!(
+        last.origin.y > next_row.origin.y,
+        "48 ikon harus mengisi 6 baris, bukan terpotong"
+    );
+
+    // Grid ikon benar-benar bisa diklik.
+    let cell = cx.debug_bounds("project-icon-5").expect("sel ikon ke-5");
+    cx.simulate_mouse_down(cell.center(), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(cell.center(), MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |this, _| this.state.project_icon_selected),
+        5,
+        "klik sel harus memilih ikon itu"
+    );
+    assert_ne!(
+        view.read_with(cx, |this, _| this.state.project_icon_panel),
+        ModalPhase::Open,
+        "memilih ikon menutup panel"
+    );
+    let input = view.read_with(cx, |this, _| this.project_input.clone());
+    input.update(cx, |input, _| input.set_content("icon-test"));
+    input.update(cx, |_, cx| cx.emit(TextInputEvent::Submit));
+
+    let (icon, saved, summary) = view.read_with(cx, |this, _| {
+        (
+            this.state.project_icon("icon-test"),
+            this.state.project_icon_index("icon-test"),
+            this.state
+                .project_summaries()
+                .iter()
+                .find(|p| p.name == "icon-test")
+                .map(|p| p.icon_index),
+        )
+    });
+    assert_eq!(saved, 5, "ikon pilihan tersimpan di proyek");
+    assert_eq!(icon, project_icons::icon_at(5));
+    assert_eq!(summary, Some(5), "kartu dashboard memakai ikon itu");
+    assert!(view.read_with(cx, |this, _| this.state
+        .projects_list
+        .iter()
+        .any(|p| p.name == "icon-test" && p.icon_index == 5)));
+}
+
+#[gpui::test]
 fn new_note_stays_on_kanban_and_selects_the_card(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
 
@@ -682,4 +776,131 @@ fn project_view_is_kanban_only_without_dashboard_cards(cx: &mut TestAppContext) 
 
     assert!(cx.debug_bounds("dash-card-dash-status").is_some());
     assert!(cx.debug_bounds("dash-card-kpi-progress").is_some());
+}
+
+/// Kirim satu event scroll (trackpad/roda) ke window headless.
+fn headless_scroll(
+    cx: &mut gpui::HeadlessAppContext,
+    handle: gpui::AnyWindowHandle,
+    position: gpui::Point<gpui::Pixels>,
+    delta: gpui::Point<gpui::Pixels>,
+) {
+    use gpui::InputEvent as _;
+
+    let event = gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(delta),
+        modifiers: gpui::Modifiers::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    };
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.dispatch_event(event.to_platform_input(), cx);
+    })
+    .expect("dispatch scroll headless");
+    cx.run_until_parked();
+}
+
+/// Jumlah piksel yang berbeda antar dua screenshot.
+fn changed_pixels(a: &image::RgbaImage, b: &image::RgbaImage) -> usize {
+    a.pixels().zip(b.pixels()).filter(|(l, r)| l != r).count()
+}
+
+/// Modal terbuka harus mengunci scroll halaman di belakangnya.
+#[test]
+fn project_modal_blocks_scrolling_the_page_behind_it() {
+    use gpui::{point, px};
+
+    let mut cx = headless_cx();
+    cx.update(|cx| gpui_kit::init(cx));
+    let mut settings = crate::app::settings::Settings::default();
+    settings.reduce_motion = true;
+    let view = cx
+        .open_window(gpui::size(px(1280.0), px(700.0)), |_, cx| {
+            cx.new(|cx| TallyApp::new(AppState::new(seed_notes(), settings, true), cx))
+        })
+        .expect("window headless");
+    let handle: gpui::AnyWindowHandle = view.into();
+    cx.run_until_parked();
+
+    // Kanban: kolom kartu lebih tinggi dari window, jadi area ini bisa
+    // di-scroll — dan titik ujinya di luar panel modal.
+    let _ = view.update(&mut cx, |this, _, cx| {
+        this.state.set_view(View::Kanban);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let at = point(px(430.0), px(640.0));
+    let delta = point(px(0.0), px(-220.0));
+
+    let before = cx.capture_screenshot(handle).expect("screenshot awal");
+    headless_scroll(&mut cx, handle, at, delta);
+    let scrolled = cx.capture_screenshot(handle).expect("screenshot setelah scroll");
+    let moved = changed_pixels(&before, &scrolled);
+    assert!(
+        moved > 200,
+        "tanpa modal, scroll harus menggeser kolom kanban (piksel berubah: {moved})"
+    );
+
+    let _ = view.update(&mut cx, |this, window, cx| this.open_project_modal(window, cx));
+    cx.run_until_parked();
+    let locked_before = cx.capture_screenshot(handle).expect("screenshot modal");
+    headless_scroll(&mut cx, handle, at, delta);
+    let locked_after = cx
+        .capture_screenshot(handle)
+        .expect("screenshot modal setelah scroll");
+    assert_eq!(
+        changed_pixels(&locked_before, &locked_after),
+        0,
+        "selama modal terbuka, konten di belakangnya tidak boleh ikut bergerak"
+    );
+}
+
+/// Klik pada field nama proyek harus memindahkan fokus ke input dan
+/// memunculkan caret, lalu ketikan langsung masuk ke field.
+#[gpui::test]
+fn project_name_field_focuses_on_click_and_shows_a_caret(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton};
+
+    let (view, cx) = setup(cx);
+    view.update_in(cx, |this, window, cx| this.open_project_modal(window, cx));
+    cx.run_until_parked();
+
+    // Pindahkan fokus ke root dulu supaya klik field benar-benar diuji.
+    view.update_in(cx, |this, window, cx| {
+        let root = this.focus_handle.clone();
+        window.focus(&root, cx);
+    });
+    let focused = view.update_in(cx, |this, window, cx| {
+        this.project_input.read(cx).focus_handle.is_focused(window)
+    });
+    assert!(!focused, "field tidak boleh fokus sebelum diklik");
+
+    let field = cx
+        .debug_bounds("project-name-field")
+        .expect("field nama proyek harus dirender");
+    // Klik di padding kiri field, bukan di teks — seluruh kotak input harus
+    // memfokuskan field, bukan hanya bagian teksnya.
+    let at = gpui::point(field.origin.x + gpui::px(4.0), field.center().y);
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+
+    let focused = view.update_in(cx, |this, window, cx| {
+        this.project_input.read(cx).focus_handle.is_focused(window)
+    });
+    assert!(focused, "klik field harus memfokuskan input");
+    assert!(
+        cx.debug_bounds("text-input-caret").is_some(),
+        "caret harus terlihat setelah field difokuskan"
+    );
+
+    cx.simulate_keystrokes("h e l l o");
+    let input = view.read_with(cx, |this, _| this.project_input.clone());
+    assert_eq!(
+        input.read_with(cx, |input, _| input.content().to_string()),
+        "hello",
+        "ketikan harus masuk ke field yang baru diklik"
+    );
 }

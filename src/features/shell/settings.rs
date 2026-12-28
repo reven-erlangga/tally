@@ -268,6 +268,7 @@ impl TallyApp {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .when(self.state.modal_open(), |this| this.overflow_hidden())
             .child(
                 div()
                     .px(px(40.0))

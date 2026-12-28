@@ -9,11 +9,14 @@ use gpui::{
 };
 use gpui_kit::component::{Sizable, chart::PieChart, progress::ProgressCircle};
 
+use gpui_icons::lucide;
+
 use crate::app::TallyApp;
 use crate::app::state::{ProjectSummary, View};
 use crate::features::vault::activity::{Activity, ActivityKind};
 use crate::features::vault::note::Status;
 use crate::shared::i18n::Strings;
+use crate::shared::project_icons;
 use crate::shared::theme::ThemePalette;
 use crate::shared::ui::dot;
 
@@ -141,6 +144,7 @@ impl TallyApp {
                 .id("dash-activity-list")
                 .h(px(142.0))
                 .overflow_y_scroll()
+                .when(self.state.modal_open(), |this| this.overflow_hidden())
                 .flex()
                 .flex_col()
                 .gap_2()
@@ -207,6 +211,7 @@ impl TallyApp {
                 .id("dash-projects-list")
                 .h(px(142.0))
                 .overflow_y_scroll()
+                .when(self.state.modal_open(), |this| this.overflow_hidden())
                 .flex()
                 .flex_col()
                 .gap_2p5()
@@ -246,7 +251,11 @@ impl TallyApp {
                                 .items_center()
                                 .gap_2()
                                 .when(t.rtl, |this| this.flex_row_reverse())
-                                .child(dot(color))
+                                .child(
+                                    lucide(project_icons::icon_at(project.icon_index))
+                                        .size(px(18.0))
+                                        .text_color(color),
+                                )
                                 .child(
                                     div()
                                         .flex_1()

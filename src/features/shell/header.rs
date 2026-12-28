@@ -2,14 +2,11 @@
 //! toggle Dashboard/Editor, tombol New Note.
 
 use gpui::{div, prelude::*, px, rgb};
-use gpui_kit::component::{
-    IconName, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    kbd::Kbd,
-};
+use gpui_kit::component::{IconName, kbd::Kbd};
 
 use crate::app::TallyApp;
 use crate::app::state::View;
+use crate::shared::ui::Button;
 
 impl TallyApp {
     pub fn render_header(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -138,11 +135,10 @@ impl TallyApp {
             .child(div().flex_1())
             .child(toggle)
             .child(
-                Button::new("new-note")
+                Button::new("new-note", &t, s.new_note)
                     .primary()
                     .small()
                     .icon(IconName::Plus)
-                    .label(s.new_note)
                     .on_click(cx.listener(|this, _, _, _| {
                         this.state.add_note(crate::features::vault::note::Status::Backlog);
                         this.state.set_view(View::Kanban);

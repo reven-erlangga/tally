@@ -1,14 +1,7 @@
-//! Helper elemen kecil yang dipakai lintas fitur.
-//! Tipografi label mengikuti skala di `theme` (micro uppercase semibold).
+//! Pill berwarna untuk status, prioritas, atau tag.
 
 use gpui::{Hsla, div, prelude::*, px};
 
-/// Titik warna kecil (project, status, prioritas).
-pub fn dot(color: Hsla) -> impl IntoElement {
-    div().w(px(8.0)).h(px(8.0)).rounded_full().bg(color).flex_shrink_0()
-}
-
-/// Pill berwarna untuk status/prioritas/tag.
 pub fn pill(text: &str, color: Hsla) -> impl IntoElement {
     div()
         .flex()
