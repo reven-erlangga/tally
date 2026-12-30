@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::shared::i18n::Language;
 use crate::shared::theme::{Accent, ThemeKind};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FontSize {
     Small,
@@ -39,7 +38,7 @@ impl EditorMode {
 
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: ThemeKind,
     pub accent: Accent,
@@ -50,6 +49,29 @@ pub struct Settings {
     /// Field baru: file lama tanpa field ini tetap terbaca (default English).
     #[serde(default)]
     pub language: Language,
+    /// Lokasi folder vault (catatan `.md`). `None` = `~/tally`.
+    /// Field baru: file lama tanpa field ini tetap terbaca.
+    #[serde(default)]
+    pub vault_path: Option<String>,
+}
+
+impl Settings {
+    /// Folder vault efektif: `vault_path` bila di-set, selain itu `~/tally`
+    /// (fallback `./tally` bila `$HOME` tidak ada).
+    pub fn vault_root(&self) -> PathBuf {
+        self.vault_path
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(default_vault_root)
+    }
+}
+
+/// Lokasi vault default: `~/tally` (lihat header topbar & `.gitignore`).
+pub fn default_vault_root() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join("tally"))
+        .unwrap_or_else(|| PathBuf::from("tally"))
 }
 
 impl Default for Settings {
@@ -62,6 +84,7 @@ impl Default for Settings {
             show_sidebar: true,
             reduce_motion: false,
             language: Language::English,
+            vault_path: None,
         }
     }
 }
@@ -110,6 +133,7 @@ mod tests {
             show_sidebar: false,
             reduce_motion: true,
             language: Language::Arabic,
+            vault_path: Some("/home/u/notes".into()),
         };
         let json = serde_json::to_string(&settings).unwrap();
         let decoded: Settings = serde_json::from_str(&json).unwrap();
@@ -120,6 +144,17 @@ mod tests {
         assert!(!decoded.show_sidebar);
         assert!(decoded.reduce_motion);
         assert_eq!(decoded.language, Language::Arabic);
+        assert_eq!(decoded.vault_path.as_deref(), Some("/home/u/notes"));
+    }
+
+    #[test]
+    fn old_settings_without_vault_path_still_load() {
+        // File settings dari versi sebelum ada vault: field hilang → None
+        // (vault jatuh ke default ~/tally), bukan error.
+        let legacy = r#"{"theme":"Dark","accent":"Emerald","font_size":"Normal","editor_mode":"Split","show_sidebar":true,"reduce_motion":false,"language":"English"}"#;
+        let decoded: Settings = serde_json::from_str(legacy).expect("file lama terbaca");
+        assert_eq!(decoded.vault_path, None);
+        assert!(decoded.vault_root().ends_with("tally"));
     }
 
     #[test]

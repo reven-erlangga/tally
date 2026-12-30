@@ -106,6 +106,8 @@ mod tests {
             tags: tags.iter().map(|t| t.to_string()).collect(),
             due: None,
             updated: "now".into(),
+            file: String::new(),
+            extra: Default::default(),
         }
     }
 

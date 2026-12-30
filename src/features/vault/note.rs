@@ -1,8 +1,10 @@
 //! Model domain murni (tanpa dependensi GPUI).
 //!
-//! Satu `Note` = satu kartu Kanban = satu file `.md` di vault nantinya;
-//! `status`/`priority`/`project`/`tags` saat ini masih field in-memory,
-//! nanti dipersist sebagai YAML frontmatter tanpa mengubah views.
+//! Satu `Note` = satu kartu Kanban = satu file `.md` di vault;
+//! `status`/`priority`/`project`/`tags` dipersist sebagai YAML frontmatter
+//! oleh `storage` tanpa mengubah views.
+
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Status {
@@ -38,12 +40,15 @@ impl Priority {
 
 /// Project/group pemilik kartu. Terdaftar eksplisit di state agar
 /// project kosong (belum ada kartu) tetap ada dan punya warna pilihan.
-#[derive(Clone, Debug, PartialEq)]
+/// Dipersist ke `<vault>/.tally/projects.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub name: String,
     /// Indeks ke palet warna project (0–5, lihat `theme::ThemePalette`).
+    #[serde(default)]
     pub color_index: usize,
     /// Indeks ke katalog ikon project (`shared::project_icons::PROJECT_ICONS`).
+    #[serde(default)]
     pub icon_index: usize,
 }
 
@@ -60,8 +65,15 @@ pub struct Note {
     pub tags: Vec<String>,
     /// Label tanggal tampil, mis. "30 Dec" — nanti diganti tanggal asli.
     pub due: Option<String>,
-    /// Label waktu tampil, mis. "2h ago" — nanti diganti timestamp asli.
+    /// Label waktu relatif, mis. "2h ago" — dihitung dari mtime file
+    /// saat load, bukan disimpan di frontmatter.
     pub updated: String,
+    /// Path relatif file note di dalam vault (kosong untuk note baru
+    /// yang belum pernah disimpan; diisi `storage::save_note`).
+    pub file: String,
+    /// Key frontmatter asing (bukan milik Tally) — dipertahankan agar
+    /// rewrite tidak menghapus data file milik aplikasi lain.
+    pub extra: serde_yaml::Mapping,
 }
 
 impl Note {

@@ -15,7 +15,7 @@
 </div>
 
 > [!IMPORTANT]
-> Tally is an early preview. Download the [latest pre-release](https://github.com/reven-erlangga/tally/releases), and don't rely on it as your only copy of anything important yet. Notes you create live in memory for now; file-vault storage is on the roadmap.
+> Tally is an early preview. Download the [latest pre-release](https://github.com/reven-erlangga/tally/releases), and don't rely on it as your only copy of anything important yet. Your notes live as plain Markdown files in a local vault folder (`~/tally` by default) — back that folder up yourself for now.
 
 ## Two ways to see your work
 
@@ -76,6 +76,12 @@ The Dashboard opens first. It shows the whole workspace at a glance, using chart
 - No sign-in, no usage data, no network calls.
 - Your settings are plain JSON on your own machine.
 
+### Your notes are plain files
+
+- Every note is a Markdown file with YAML frontmatter (`title`, `status`, `priority`, `project`, `tags`, `due`) — readable and editable in any other editor.
+- Notes live in one folder (`~/tally` by default; change `vault_path` in `~/.config/tally/settings.json`), with project colors/icons in `.tally/projects.json` and uploaded images in `assets/`.
+- Unknown frontmatter keys are preserved: files touched by other tools keep their properties.
+
 ## Current status
 
 Tally is at its first public pre-release. This table says what is ready and what is still being built.
@@ -89,7 +95,7 @@ Tally is at its first public pre-release. This table says what is ready and what
 | Projects and tags | Works | Create projects with colour, filter by project or tag |
 | Themes and accessibility | Works | Light / dark / system, five accents, font sizes, reduce motion |
 | Localization | Works | English, Indonesian, Malay, Arabic (RTL) |
-| File-vault storage | Planned | Notes currently load from built-in sample data and live in memory |
+| File-vault storage | Works | Notes are Markdown files with YAML frontmatter in a local folder (`~/tally` by default); project registry in `.tally/projects.json` |
 | Auto-update | Planned | Releases are downloaded manually for now |
 | macOS / Windows | Not yet | Linux Wayland and X11 are the supported targets |
 
@@ -148,7 +154,7 @@ If Tally runs, or doesn't run, on your setup, [open an issue](https://github.com
 ## Try it
 
 > [!WARNING]
-> Tally is still in beta. Notes are in-memory sample data in this preview, so don't use it for notes you can't afford to lose yet.
+> Tally is still in beta. Notes are plain files in a local folder, but there is no backup or sync yet — copy your vault folder somewhere safe if the notes matter.
 
 1. **Download** the Linux AppImage (or the tarball) from the [latest pre-release](https://github.com/reven-erlangga/tally/releases) together with `SHA256SUMS`.
 2. **Verify** the download:
@@ -199,7 +205,7 @@ Released binaries are built from these sources by the release workflow in [`.git
 | `src/features/editor/` | Markdown source/preview editor and toolbar |
 | `src/features/search/` | Search query matching and the Ctrl+K palette |
 | `src/features/shell/` | Header, sidebar, settings page, and project modal |
-| `src/features/vault/` | Note/project models, Markdown parser, seed data, and activity log |
+| `src/features/vault/` | Note/project models, Markdown parser, YAML frontmatter, disk storage, seed data, and activity log |
 | `src/shared/` | Localization catalogues (`i18n.rs`), theme palette, and small UI helpers |
 | `docs/assets/` | The images on this page |
 | `.github/workflows/` | CI and tag-driven release workflows |
@@ -216,8 +222,8 @@ Released binaries are built from these sources by the release workflow in [`.git
 - [x] Light/dark/system themes, five accents, font sizes, reduce motion
 - [x] Tag-driven pre-release and stable release pipeline with AppImage artifacts
 - [x] **Now:** First public pre-release (`v0.1.0-beta.1`)
-- [ ] **Next:** File-vault storage (Markdown files with frontmatter on disk)
-- [ ] **Later:** Auto-update, more platforms, plugin/theme packs
+- [x] File-vault storage: Markdown files with YAML frontmatter on disk
+- [ ] **Next:** Auto-update, more platforms, plugin/theme packs
 
 ## Contributing
 

@@ -216,9 +216,77 @@ fn new_note_stays_on_kanban_and_selects_the_card(cx: &mut TestAppContext) {
     assert_eq!(project, "inbox");
 }
 
+/// Setup dengan vault nyata di folder sementara: seed ditulis ke disk
+/// lebih dulu, lalu state dimuat persis seperti `main` (load → attach).
+fn setup_with_vault<'a>(
+    cx: &'a mut TestAppContext,
+) -> (Entity<TallyApp>, &'a mut VisualTestContext, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("vault sementara");
+    let (notes, projects) =
+        crate::features::vault::storage::load(dir.path()).expect("load vault kosong");
+    cx.update(|cx| gpui_kit::init(cx));
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut state = AppState::new(
+            if notes.is_empty() {
+                crate::features::vault::data::seed_notes()
+            } else {
+                notes.clone()
+            },
+            crate::app::settings::Settings::default(),
+            true,
+        );
+        for project in &projects {
+            if let Some(existing) = state
+                .projects_list
+                .iter_mut()
+                .find(|p| p.name == project.name)
+            {
+                *existing = project.clone();
+            } else {
+                state.projects_list.push(project.clone());
+            }
+        }
+        state.set_vault(dir.path().to_path_buf());
+        TallyApp::new(state, cx)
+    });
+    (view, cx, dir)
+}
+
 #[gpui::test]
-fn system_theme_follows_the_os_flag(cx: &mut TestAppContext) {
-    let (view, cx) = setup(cx);
+fn new_note_from_the_header_lands_in_the_vault_as_md(cx: &mut TestAppContext) {
+    let (view, cx, dir) = setup_with_vault(cx);
+
+    // Aksi yang sama dengan klik tombol "+ New note" di header.
+    view.update(cx, |this, _| {
+        this.state.add_note(Status::Backlog);
+        this.state.set_view(View::Kanban);
+    });
+
+    let md_files: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("baca vault")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        .collect();
+    assert!(
+        !md_files.is_empty(),
+        "vault harus berisi file .md setelah New note"
+    );
+    let raw = std::fs::read_to_string(&md_files[0]).expect("baca file");
+    assert!(raw.starts_with("---\n"), "frontmatter di awal file: {raw:?}");
+    assert!(raw.contains("status: backlog"), "status: {raw:?}");
+
+    // Muat ulang vault → kartu yang sama terlihat lagi (persistensi nyata).
+    let (reloaded, _) = crate::features::vault::storage::load(dir.path()).expect("reload");
+    assert!(
+        reloaded.iter().any(|n| n.title == "Untitled note"),
+        "catatan harus hidup di disk: {:?}",
+        reloaded.iter().map(|n| &n.title).collect::<Vec<_>>()
+    );
+}
+
+#[gpui::test]
+fn system_theme_follows_the_os_flag(cx: &mut TestAppContext) {    let (view, cx) = setup(cx);
 
     view.update(cx, |this, _| {
         this.state.settings.theme = ThemeKind::System;

@@ -99,7 +99,7 @@ impl TallyApp {
                         div()
                             .text_size(px(t.font_caption)).line_height(px(t.font_caption_lh))
                             .text_color(rgb(t.text_faint))
-                            .child("~/tally"),
+                            .child(self.state.vault_display()),
                     ),
                 ),
             )
