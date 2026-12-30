@@ -13,6 +13,7 @@ use gpui_platform::application;
 use app::ToggleSearch;
 use app::TallyApp;
 use app::state::AppState;
+use features::vault::{data, storage};
 
 // Ikon: `gpui-icons` menyajikan katalog Lucide lengkap kami
 // (`icons/lucide/...`), komponen GPUI Kit memakai bundle aset kit
@@ -51,6 +52,29 @@ fn main() {
                 KeyBinding::new("cmd-k", ToggleSearch, None),
             ]);
             let settings = app::settings::load();
+            // Buka vault dari disk. Seed hanya saat pertama kali jalan
+            // (folder vault belum ada) — file seed langsung tertulis sebagai
+            // `.md` nyata. Vault yang sengaja dikosongkan user tetap kosong.
+            let vault_root = settings.vault_root();
+            let first_run = !vault_root.exists();
+            let (mut notes, projects) = match storage::load(&vault_root) {
+                Ok(pair) => pair,
+                Err(error) => {
+                    eprintln!(
+                        "tally: vault {} tidak terbaca ({error}); pakai data contoh",
+                        vault_root.display()
+                    );
+                    (data::seed_notes(), Vec::new())
+                }
+            };
+            if first_run {
+                notes = data::seed_notes();
+                for note in &mut notes {
+                    if let Err(error) = storage::save_note(&vault_root, note) {
+                        eprintln!("tally: gagal menulis seed {}: {error}", note.title);
+                    }
+                }
+            }
             let system_dark = shared::theme::appearance_is_dark(cx.window_appearance());
             let initial_palette = shared::theme::ThemePalette::resolve(
                 settings.theme,
@@ -71,14 +95,28 @@ fn main() {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| {
-                        TallyApp::new(
-                            AppState::new(
-                                features::vault::data::seed_notes(),
-                                settings,
-                                system_dark,
-                            ),
-                            cx,
-                        )
+                        let mut state =
+                            AppState::new(notes.clone(), settings.clone(), system_dark);
+                        // Registry project dari disk menimpa turunan dari note
+                        // (warna/ikon pilihan user dipertahankan).
+                        if !projects.is_empty() {
+                            for project in &projects {
+                                if let Some(existing) = state
+                                    .projects_list
+                                    .iter_mut()
+                                    .find(|p| p.name == project.name)
+                                {
+                                    *existing = project.clone();
+                                } else {
+                                    state.projects_list.push(project.clone());
+                                }
+                            }
+                            state
+                                .projects_list
+                                .sort_by(|a, b| a.name.cmp(&b.name));
+                        }
+                        state.set_vault(vault_root.clone());
+                        TallyApp::new(state, cx)
                     });
                     // Ikuti perubahan tema OS secara live (untuk ThemeKind::System).
                     let weak = view.downgrade();

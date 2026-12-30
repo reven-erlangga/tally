@@ -24,6 +24,8 @@ fn note(
         tags: tags.iter().map(|t| t.to_string()).collect(),
         due: due.map(str::to_string),
         updated: updated.to_string(),
+        file: String::new(),
+        extra: Default::default(),
     }
 }
 

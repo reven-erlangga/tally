@@ -203,7 +203,7 @@ impl TallyApp {
     }
 
     /// Pilih gambar lewat dialog file bawaan platform GPUI, salin ke
-    /// `~/tally/assets/`, lalu sisipkan sebagai blok gambar Markdown.
+    /// `<vault>/assets/`, lalu sisipkan sebagai blok gambar Markdown.
     fn upload_image(&self, note_id: u64, cx: &mut gpui::Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -211,6 +211,11 @@ impl TallyApp {
             multiple: false,
             prompt: Some(self.state.strings().pick_image_prompt.into()),
         });
+        let vault_root = self
+            .state
+            .vault
+            .clone()
+            .unwrap_or_else(crate::app::settings::default_vault_root);
 
         cx.spawn(async move |weak, cx| {
             let picked = rx
@@ -220,7 +225,7 @@ impl TallyApp {
                 .flatten()
                 .and_then(|mut paths| (!paths.is_empty()).then(|| paths.remove(0)));
             let Some(src) = picked else { return };
-            let Some(dest) = save_image_to_vault(&src) else {
+            let Some(dest) = save_image_to_vault(&src, &vault_root) else {
                 return;
             };
             let alt = dest
@@ -539,9 +544,9 @@ impl TallyApp {
     }
 }
 
-/// Salin gambar terpilih ke `~/tally/assets/` (dedupe nama dengan sufiks -1, -2, …).
-fn save_image_to_vault(src: &Path) -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("HOME")?).join("tally").join("assets");
+/// Salin gambar terpilih ke `<vault>/assets/` (dedupe nama dengan sufiks -1, -2, …).
+fn save_image_to_vault(src: &Path, vault_root: &Path) -> Option<PathBuf> {
+    let dir = vault_root.join("assets");
     std::fs::create_dir_all(&dir).ok()?;
 
     let mut dest = dir.join(src.file_name()?);

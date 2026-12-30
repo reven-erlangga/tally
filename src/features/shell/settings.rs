@@ -61,7 +61,7 @@ impl TallyApp {
     pub fn render_settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.state.palette();
         let s = self.state.strings();
-        let settings = self.state.settings;
+        let settings = &self.state.settings;
         let icon_color: Hsla = rgb(t.text_muted).into();
 
         // --- Kontrol segmented: tema
@@ -237,6 +237,19 @@ impl TallyApp {
             )],
         );
 
+        // Lokasi vault (baca saja): path riil, diringkas `~/…` bila di HOME.
+        let vault_path = self.state.vault_display();
+        let vault_card = settings_card(
+            t,
+            vec![setting_row(
+                icon(LucideIcon::Folder, icon_color, t.font_body * 1.3),
+                s.vault_title,
+                &s.vault_desc.replace("{path}", &vault_path),
+                div().into_any_element(),
+                t,
+            )],
+        );
+
         let interface_card = settings_card(
             t,
             vec![
@@ -292,6 +305,7 @@ impl TallyApp {
                             .child(div().mt_7().child(section(s.section_language, t, language_card)))
                             .child(div().mt_7().child(section(s.section_appearance, t, appearance_card)))
                             .child(div().mt_7().child(section(s.section_editor, t, editor_card)))
+                            .child(div().mt_7().child(section(s.section_storage, t, vault_card)))
                             .child(div().mt_7().child(section(s.section_interface, t, interface_card)))
                             .child(
                                 div()

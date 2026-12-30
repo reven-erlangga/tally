@@ -98,6 +98,9 @@ pub struct AppState {
     /// Kunci animasi buka/tutup panel ikon.
     pub project_icon_generation: u64,
     pub project_error: Option<String>,
+    /// Folder vault di disk; `None` = mode in-memory (tests & fallback),
+    /// semua mutasi melewati disk. Di-set saat startup oleh `main`.
+    pub vault: Option<std::path::PathBuf>,
     next_id: u64,
 }
 
@@ -142,7 +145,63 @@ impl AppState {
             project_icon_panel: ModalPhase::Closed,
             project_icon_generation: 0,
             project_error: None,
+            vault: None,
             next_id,
+        }
+    }
+
+    /// Pasang folder vault — setelah ini setiap mutasi note/project
+    /// ditulis ke disk (lihat `persist_note`/`persist_projects`).
+    pub fn set_vault(&mut self, root: std::path::PathBuf) {
+        self.vault = Some(root);
+    }
+
+    /// Path vault untuk UI (header & Settings): diringkas `~/…` bila
+    /// di dalam HOME, selain itu path penuh.
+    pub fn vault_display(&self) -> String {
+        let root = self
+            .vault
+            .clone()
+            .unwrap_or_else(crate::app::settings::default_vault_root);
+        if let Ok(home) = std::env::var("HOME") {
+            if let Ok(rest) = root.strip_prefix(&home) {
+                let rest = rest.to_string_lossy();
+                return if rest.is_empty() {
+                    "~".to_string()
+                } else {
+                    format!("~/{}", rest.trim_start_matches('/'))
+                };
+            }
+        }
+        root.display().to_string()
+    }
+
+    /// Tulis satu note ke file `.md`-nya. Note baru (`file` kosong)
+    /// diberi nama file dari judul. Gagal tulis tidak memutus alur
+    /// aplikasi — dicatat ke stderr (vault bisa read-only).
+    fn persist_note(&mut self, id: u64) {
+        let Some(root) = self.vault.clone() else {
+            return;
+        };
+        let Some(index) = self.notes.iter().position(|n| n.id == id) else {
+            return;
+        };
+        if let Err(error) = crate::features::vault::storage::save_note(&root, &mut self.notes[index])
+        {
+            eprintln!(
+                "tally: gagal menyimpan {}: {error}",
+                self.notes[index].title
+            );
+        }
+    }
+
+    /// Tulis registry project (`.tally/projects.json`); tanpa vault = no-op.
+    fn persist_projects(&self) {
+        let Some(root) = &self.vault else { return };
+        if let Err(error) =
+            crate::features::vault::storage::save_projects(root, &self.projects_list)
+        {
+            eprintln!("tally: gagal menyimpan projects.json: {error}");
         }
     }
 
@@ -199,6 +258,7 @@ impl AppState {
         });
         self.project_filter = Some(name);
         self.tag_filter = None;
+        self.persist_projects();
         true
     }
 
@@ -419,6 +479,8 @@ impl AppState {
             tags: Vec::new(),
             due: None,
             updated: "now".to_string(),
+            file: String::new(),
+            extra: Default::default(),
         });
         self.push_activity(Activity {
             kind: ActivityKind::Created,
@@ -433,6 +495,7 @@ impl AppState {
         // kartu baru selalu terlihat; klik kartunya untuk membuka editor.
         self.tag_filter = None;
         self.selected_note = Some(id);
+        self.persist_note(id);
     }
 
     /// Ubah kolom drop-target aktif; generation kolom yang berubah
@@ -490,6 +553,7 @@ impl AppState {
                 at: "now".to_string(),
             });
         }
+        self.persist_note(id);
     }
 
     /// Tambah blok Markdown baru di akhir konten note (toolbar insert blok).
@@ -515,6 +579,7 @@ impl AppState {
             to: None,
             at: "now".to_string(),
         });
+        self.persist_note(note_id);
     }
 
     pub fn toggle_task(&mut self, note_id: u64, line_idx: usize) {
@@ -554,6 +619,7 @@ impl AppState {
                 at: "now".to_string(),
             });
         }
+        self.persist_note(note_id);
     }
 }
 
@@ -707,5 +773,119 @@ mod tests {
         state.append_block(id, "- [ ] baru");
         let content = state.note(id).expect("note").content.clone();
         assert!(content.contains("\n\n- [ ] baru\n"), "isi: {content:?}");
+    }
+
+    // --- Integrasi vault: mutasi → disk → load ulang ---
+
+    /// State dengan vault nyata di folder sementara (bukan `~/tally`).
+    fn vault_state(root: &std::path::Path) -> AppState {
+        let (notes, projects) =
+            crate::features::vault::storage::load(root).expect("load vault");
+        let mut state = AppState::new(notes, Settings::default(), true);
+        for project in projects {
+            if let Some(existing) = state
+                .projects_list
+                .iter_mut()
+                .find(|p| p.name == project.name)
+            {
+                *existing = project;
+            } else {
+                state.projects_list.push(project);
+            }
+        }
+        state.set_vault(root.to_path_buf());
+        state
+    }
+
+    #[test]
+    fn add_note_writes_a_md_file_to_the_vault() {
+        let dir = tempfile::tempdir().expect("vault sementara");
+        let mut state = vault_state(dir.path());
+        state.create_project("website", 2, 1);
+        state.add_note(Status::Todo);
+
+        let files: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("baca vault")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "md"))
+            .collect();
+        assert_eq!(files.len(), 1, "catatan baru harus jadi satu file .md");
+        let raw = std::fs::read_to_string(&files[0]).expect("baca file");
+        assert!(raw.starts_with("---\n"), "punya frontmatter: {raw:?}");
+        assert!(raw.contains("status: todo"), "status tersimpan: {raw:?}");
+        assert!(raw.contains("project: website"), "project: {raw:?}");
+
+        // Load ulang dari disk → catatan yang sama terlihat lagi.
+        let reloaded = vault_state(dir.path());
+        assert_eq!(reloaded.notes.len(), 1);
+        assert_eq!(reloaded.notes[0].project, "website");
+        assert_eq!(reloaded.notes[0].status, Status::Todo);
+    }
+
+    #[test]
+    fn move_note_and_toggle_task_persist_across_reload() {
+        let dir = tempfile::tempdir().expect("vault sementara");
+        let mut state = vault_state(dir.path());
+        state.add_note(Status::Backlog);
+        let id = state.selected().expect("selected").id;
+
+        state.move_note(id, Status::Done);
+        // Konten note baru: "# Untitled\n\n- [ ] Langkah pertama" → task di baris 2.
+        state.toggle_task(id, 2);
+
+        let reloaded = vault_state(dir.path());
+        let note = &reloaded.notes[0];
+        assert_eq!(note.status, Status::Done, "status pindah kolom ikut tersimpan");
+        assert!(
+            note.content.contains("- [x]"),
+            "ceklik task ikut tersimpan: {:?}",
+            note.content
+        );
+    }
+
+    #[test]
+    fn create_project_persists_the_registry() {
+        let dir = tempfile::tempdir().expect("vault sementara");
+        let mut state = vault_state(dir.path());
+        assert!(state.create_project("client-x", 4, 3));
+
+        let reloaded = vault_state(dir.path());
+        let saved = reloaded
+            .projects_list
+            .iter()
+            .find(|p| p.name == "client-x")
+            .expect("project ada di registry");
+        assert_eq!(saved.color_index, 4, "warna pilihan user bertahan");
+        assert_eq!(saved.icon_index, 3, "ikon pilihan user bertahan");
+        // Project tanpa kartu tetap hidup setelah restart.
+        assert!(reloaded.projects().iter().any(|(n, _, _)| n == "client-x"));
+    }
+
+    #[test]
+    fn mutations_without_a_vault_stay_in_memory() {
+        // Mode lama (tests, fallback): tidak ada tulis-disk sama sekali.
+        let mut state = test_state();
+        state.add_note(Status::Todo);
+        let id = state.selected().expect("selected").id;
+        state.move_note(id, Status::Done);
+        state.create_project("tanpa-vault", 0, 0);
+        assert_eq!(state.vault, None);
+        assert_eq!(state.notes.len(), 1);
+    }
+
+    #[test]
+    fn vault_display_shortens_home_paths() {
+        let mut state = test_state();
+        let home = std::env::var("HOME").expect("HOME ada di test env");
+        state.set_vault(std::path::PathBuf::from(&home).join("catatan"));
+        assert_eq!(state.vault_display(), "~/catatan");
+
+        state.set_vault(std::path::PathBuf::from(&home));
+        assert_eq!(state.vault_display(), "~");
+
+        // Path di luar HOME tampil penuh.
+        state.set_vault(std::path::PathBuf::from("/srv/vault"));
+        assert_eq!(state.vault_display(), "/srv/vault");
     }
 }
