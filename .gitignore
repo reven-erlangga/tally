@@ -15,5 +15,8 @@ Thumbs.db
 *.log
 .env
 
+# Artefak kerja Archify (session, evidence, receipt) — HTML final ada di docs/
+/.archify/
+
 # Dokumen perencanaan lokal (tidak dipush)
 PLAN.md

@@ -109,6 +109,8 @@ Tally has three layers.
 | **Features** | `src/features/*` holds self-contained UI and logic: dashboard, board, editor, search, shell, and vault. |
 | **State and theme** | `AppState` holds notes, projects, filters, activity history, and settings; `src/shared/theme.rs` maps the active palette into GPUI Kit. |
 
+See the [runtime architecture diagram](docs/architecture.html) — the core components, the path from a user action to a note on disk, external dependencies, and trust boundaries, generated from this repository.
+
 ### Who makes it
 
 One person makes Tally, with AI assistance. This pre-release is built in the open on GitHub; reports and patches are welcome.
